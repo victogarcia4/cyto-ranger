@@ -6,7 +6,7 @@ Each milestone ends with something runnable, a commit, and an updated HANDOFF.md
 
 | # | Milestone | Builds | Passes when |
 |---|---|---|---|
-| 0 | Repository setup (files done; `git init` pending) | `git init`, folders, `netlify.toml`, README, placeholder page | `git status` lists no lecture outlines; the page opens locally |
+| 0 | Repository setup ✓ | `git init`, folders, `netlify.toml`, README, placeholder page | `git status` lists no lecture outlines; the page opens locally |
 | 1 ✓ | Engine | Game loop, scaling, input, player movement, bolts, dash, particles, HUD, pause | Ship is fun to fly for a minute; works by keyboard only |
 | 2 ✓ | Science data and tests | `BIO`, `complement()`, `translate()`, `atpLedger()`, Node tests | Tests pass for all four genes and 36/38 ATP |
 | 3 ✓ | **Stage 1: Respiration** (awaiting owner review) | All five phases, ledger, briefing, toasts, debrief | Playable start to finish on all difficulties. **Review point** |

@@ -1,0 +1,10 @@
+# Publisher course material (includes answer keys): keep local, never publish
+*LectureOutline*
+Welsh_*
+
+# Local tooling
+.netlify/
+node_modules/
+.env*
+.DS_Store
+Thumbs.db

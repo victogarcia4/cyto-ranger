@@ -11,8 +11,8 @@ Last updated: 2026-12-30
 ## Current state
 
 - **Done:** engine, Stage 1 (all four phases), procedural audio, CORA narrator with captions, How to Play, practice by phase, high scores, settings, logic tests, Spanish version with toggle (English default).
-- **Not started:** Stages 2–4 (listed in the menus as not playable yet). No Git repository, GitHub remote or Netlify site exists yet.
-- **Next step:** owner reviews Stage 1 for feel, voice and difficulty. Then `git init`, then Milestone 5.
+- **Not started:** Stages 2–4 (listed in the menus as not playable yet). Published: repository `victogarcia4/cyto-ranger` (branch `main`), site https://cyto-ranger.netlify.app/. Every push to `main` redeploys.
+- **Next step:** owner reviews Stage 1 for feel, voice and difficulty. Then Milestone 5.
 - **Checked:** logic tests, and an automated player that finished Stage 1 on all three difficulties, in English and in Spanish, in Chromium using keyboard state.
 - **Not checked:** Spanish text by a second reader; the real spoken voice on Windows (tested with a simulated voice), Firefox, Edge, difficulty with human players. `?debug=1` from the spec is not built.
 - **Known bugs:** none known.
@@ -53,7 +53,7 @@ Last updated: 2026-12-30
 2. Change facts only in the `BIO` object, and run the tests afterward.
 3. Make targeted edits to `public/index.html`; do not regenerate the whole file.
 4. Finish and check one milestone at a time, then commit.
-5. Never commit the lecture outlines. Check `git status` before each commit.
+5. Keep `netlify.toml` and `public/` at the repository root; do not upload the enclosing folder. Never commit the lecture outlines (the first web upload included them because GitHub's web upload ignores `.gitignore`). Check `git status` before each commit.
 6. Ask the owner before changing the ATP total, adding a dependency, or collecting any student data.
 
 ## Message to paste into a new LLM
