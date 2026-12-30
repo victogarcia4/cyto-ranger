@@ -10,16 +10,18 @@ Last updated: 2026-12-30
 
 ## Current state
 
-- **Done:** engine, game menu (each subject is its own independent game), the Cellular Respiration game (all four phases), recorded original orchestral score, synthesised effects, ship favicon, CORA narrator with captions, How to Play, practice by phase, high scores, settings, logic tests, Spanish version with toggle (English default), full visual redesign (WebGL light, particles, sprite sheets, impact effects).
-- **Not started:** the Protein Synthesis, Cell Cycle and Mitosis games (shown in the menu as "Coming soon"; no game unlocks another). Published: repository `victogarcia4/cyto-ranger` (branch `main`), site https://cyto-ranger.netlify.app/. Every push to `main` redeploys.
-- **Next step:** build the Protein Synthesis game (Milestone 5), approved by the owner on 2026-12-30.
-- **Checked:** logic tests, and an automated player that finished Cellular Respiration on all three difficulties, in English and in Spanish, in Chromium using keyboard state.
+- **Done:** engine, game menu (each subject is its own independent game), all four games: Cellular Respiration, Protein Synthesis, Cell Cycle and Mitosis (four phases each), recorded original orchestral score, synthesised effects, ship favicon, CORA narrator with captions, How to Play, practice by phase, high scores, settings, logic tests, Spanish version with toggle (English default), full visual redesign (WebGL light, particles, sprite sheets, impact effects).
+- **Published:** repository `victogarcia4/cyto-ranger` (branch `main`), site https://cyto-ranger.netlify.app/. Every push to `main` redeploys.
+- **Next step:** owner plays the four games and reports on difficulty, length, voice and Spanish terms; then polish (Milestone 9).
+- **Checked:** logic tests, and an automated player that finished every built game on all three difficulties, in English and in Spanish, in Chromium using keyboard state.
 - **Not checked:** Spanish text by a second reader; the real spoken voice on Windows (tested with a simulated voice), Firefox, Edge, difficulty with human players. `?debug=1` from the spec is not built.
 - **Known bugs:** none known.
 
 ## Which version is where (2026-12-30)
 
-The space-opera version with the orchestral score, ship favicon and game menu was approved by the owner and is live: `main` branch, https://cyto-ranger.netlify.app/, and `public/index.html` in the laptop and shared folders. Later trial copies, when there are any, are called `cyto-ranger-prueba.html` and are listed here.
+All four games are on the `main` branch, which Netlify deploys to https://cyto-ranger.netlify.app/. `public/index.html` in the laptop and shared folders and the trial copies (`cyto-ranger-prueba.html`) are the same version. Nothing is waiting to be committed.
+
+The owner approved publishing the three new games before playing Mitosis, so expect feedback on it.
 
 **Owner still has to:** make the repository private and delete the first Netlify deploy (both expose the lecture outlines).
 
@@ -41,7 +43,7 @@ The space-opera version with the orchestral score, ship favicon and game menu wa
 
 **Music:** the score is original. `music/score.py` writes it as MIDI, `music/render.sh` renders it (fluidsynth, ffmpeg, MuseScore_General instruments, see `music/INSTRUMENTS-LICENSE.txt`), and `python3 music/embed.py`, run from the repo root, puts the three MP3s into `public/index.html` as base64 in `<script type="text/plain" id="m-title|m-battle|m-clear">`. Those three lines are about 2 MB: search the file with tools that skip them, and never paste them into a chat. The favicon source is `art/favicon.svg`, embedded as base64.
 
-**Adding a game:** write its content in `BIO`, create a class like `RespirationStage` with `Phase` subclasses, set `cls` in `Games.list` (menu name, goal, icon), and fill its `BIO.guides` entry. Add every new English string to `ES` (see GAME_PROMPT.md section 7B). The UI (`brief`, `phaseCard`, `help`, `debrief`), the HUD and `Phase` still read `BIO.stage1` directly; generalize those first.
+**Adding a game:** write its content in `BIO`, create a class that extends `Stage` (see `ProteinStage` or `CycleStage` or `MitosisStage`: `setup`, `phases`, `entry`, `spawnAt`, `foe`, `side` = right-hand panel, `results` = final table) with `Phase` subclasses, set `cls` in `Games.list` (menu name, goal, icon), and fill its `BIO.guides` entry. Add every new English string to `ES` (see GAME_PROMPT.md section 7B). Content goes in `BIO.stageN` with the same fields as `BIO.stage2` (`hud`, `crawl`, `objective`, `welcome`, `phases`, `clear`, `note`, `beyond`); the menus, HUD and high scores (`hsN_<difficulty>`; game 1 keeps `hs_`) pick it up from the game number.
 
 ## Decisions and reasons
 
@@ -78,6 +80,9 @@ If the new tool cannot read files, attach those three documents plus `public/ind
 
 | Date | Tool | What happened |
 |---|---|---|
+| 2026-12-30 | Claude Code (Opus 5.6) | Built the Mitosis game (`MitosisStage`: prophase, metaphase, anaphase, telophase and cytokinesis) in English and Spanish. Published Protein Synthesis, Cell Cycle and Mitosis at the owner's request |
+| 2026-12-30 | Claude Code (Opus 5.6) | Built the Cell Cycle game (`CycleStage`: G1 checkpoint, S phase replication, G2 checkpoint and MPF, oncogene surge, apoptosis ending) in English and Spanish. Trial only, together with Protein Synthesis |
+| 2026-12-30 | Claude Code (Opus 5.6) | Published the game menu version. Built the Protein Synthesis game (transcription, export, translation, stop and mutation check) in English and Spanish; shared rules moved to `Stage`. Trial only |
 | 2026-12-30 | Claude Code (Opus 5.6) | Turned stages into separate games with a menu, recorded orchestral score, ship favicon, fixed a molecule that could get stuck out of reach beside the membrane. Approved and deployed |
 | 2026-12-30 | Claude Code (Opus 5.6) | Added the space-opera style and original orchestral score. The owner wants to try each version before any commit or deploy |
 | 2026-12-30 | Claude Code (Opus 5.6) | Redesigned visuals, animation and sound; see GAME_PROMPT.md section 6 |
