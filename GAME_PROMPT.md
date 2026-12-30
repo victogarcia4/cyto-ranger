@@ -141,7 +141,9 @@ Peroxisome power-up: neutralizes on-screen ROS.
 2. **Export.** Escort the mRNA through a nuclear pore, dodging RNases.
 3. **Translation (ribosome on the rough ER).** Intercept the tRNA whose anticodon matches the current codon, starting at AUG (Met). Correct matches add the amino acid with a visible peptide bond. Hazards: RNases attack the mRNA; proteases attack the chain.
 4. **Termination.** At UAA, tRNAs are all wrong; load the **release factor**.
-5. **Mutation call (Hard; optional bonus on other modes).** Hard uses G3 or G4 at random. Compare the result with G2 and fly through the SILENT or MISSENSE gate.
+5. **Mutation check (all modes).** Compare normal G2 with its two mutated copies, G3 and G4, in random order, and fly through the SILENT or MISSENSE gate. Hard also uses G3 or G4 as the gene to build, and shows a three-codon key instead of the amino acids.
+
+As built: four phases (Transcription, mRNA Export with ribosome assembly, Translation, Stop and Mutation Check). Touching a wrong tRNA costs integrity; a decoy whose anticodon copies the codon gets its own explanation; tRNAs for a synonymous codon are never offered as wrong. An "Inhibitor" replaces the peroxisome as the screen-clearing helper.
 
 Show direction labels: mRNA `5′-AUG-3′`, anticodon `3′-UAC-5′`. Do not play out mRNA processing (cap, tail, splicing); mention it once as "Beyond the outline."
 

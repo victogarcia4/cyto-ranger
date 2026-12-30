@@ -12,9 +12,9 @@ Each milestone ends with something runnable, a commit, and an updated HANDOFF.md
 | 3b ✓ | Separate games | Game menu, one menu per game, no locks | Owner request 2026-12-30: "Stage N" below means game N |
 | 3 ✓ | **Stage 1: Respiration** (awaiting owner review) | All five phases, ledger, briefing, toasts, debrief | Playable start to finish on all difficulties. **Review point** |
 | 4 ✓ | Audio, CORA narrator, How to Play | Music scheduler, SFX, mute, volume, voice, captions, instructions | No sound before the first click or key; every step is spoken and captioned |
-| 5 | Stage 2: Protein synthesis | Transcription through mutation call | All four genes playable; stop codon needs the release factor |
-| 6 | Stage 3: Cell cycle | Checkpoints, S phase, boss, apoptosis ending | Checkpoint cannot open with damaged DNA |
-| 7 | Stage 4: Mitosis | PMAT and cytokinesis | Anaphase cannot start until all 4 are attached and aligned |
+| 5 ✓ | Stage 2: Protein synthesis | Transcription through mutation call | All four genes playable; stop codon needs the release factor |
+| 6 ✓ | Stage 3: Cell cycle | Checkpoints, S phase, boss, apoptosis ending | Checkpoint cannot open with damaged DNA |
+| 7 ✓ | Stage 4: Mitosis | PMAT and cytokinesis | Anaphase cannot start until all 4 are attached and aligned |
 | 8 | Full game | Title, Campaign, Practice by phase, leaderboard, settings | Campaign completes; scores survive a reload |
 | 9 | Polish and balance | CRT and bloom, reduced motion, tuning, performance | 60 FPS in the boss fight; 4–6 minutes per stage on Normal |
 | 10 | Release | Full checklist (spec section 10), push to GitHub, Netlify | Live URL plays a full Campaign with no console errors |
