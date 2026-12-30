@@ -1,0 +1,71 @@
+# Handoff
+
+Read this first if you are picking up the project in a new app or with a new LLM. **Update it at the end of every work session.**
+
+Last updated: 2026-12-30
+
+## Project in one paragraph
+
+*CYTO-RANGER: CELLULAR COMMAND* is a neon 2D arcade game that teaches college Anatomy & Physiology students cellular respiration, protein synthesis, cell cycle regulation and mitosis. It is one self-contained HTML file in vanilla JavaScript, versioned on GitHub and hosted on Netlify.
+
+## Current state
+
+- **Done:** engine, Stage 1 (all four phases), procedural audio, CORA narrator with captions, How to Play, practice by phase, high scores, settings, logic tests, Spanish version with toggle (English default).
+- **Not started:** Stages 2–4 (listed in the menus as not playable yet). No Git repository, GitHub remote or Netlify site exists yet.
+- **Next step:** owner reviews Stage 1 for feel, voice and difficulty. Then `git init`, then Milestone 5.
+- **Checked:** logic tests, and an automated player that finished Stage 1 on all three difficulties, in English and in Spanish, in Chromium using keyboard state.
+- **Not checked:** Spanish text by a second reader; the real spoken voice on Windows (tested with a simulated voice), Firefox, Edge, difficulty with human players. `?debug=1` from the spec is not built.
+- **Known bugs:** none known.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `GAME_PROMPT.md` | Full specification; the source of truth for what to build |
+| `PLAN.md` | Milestones, checks, risks, deployment steps |
+| `HANDOFF.md` | Current state and decisions |
+| `.gitignore` | Keeps the lecture outlines out of Git |
+| `Welsh_…Chap003…md`, `Welsh_…Chap004…md` | Course source material. Local only; copy them by hand to a new computer |
+| `public/index.html` | The game |
+| `tests/logic.test.js` | Run with `node tests/logic.test.js` |
+| `netlify.toml`, `README.md` | Deployment settings; how to run |
+
+**Adding a stage:** write its content in `BIO`, create a class like `RespirationStage` with `Phase` subclasses, set `cls` in `StageManager.list`, and fill its `BIO.guides` entry. Add every new English string to `ES` (see GAME_PROMPT.md section 7B). The UI (`brief`, `phaseCard`, `help`, `debrief`), the HUD and `Phase` still read `BIO.stage1` directly; generalize those first.
+
+## Decisions and reasons
+
+| Decision | Reason |
+|---|---|
+| Single HTML file, no libraries or build step | Owner requirement; easy to move between tools |
+| Game lives in `public/`, the only published folder | Keeps notes and course material off the live site |
+| Lecture outlines never committed | Publisher material that includes answer keys |
+| 36 net ATP (38 maximum), with a note on 30–32 | Matches the course outline while being honest about newer estimates |
+| Genes come from the outline's own worksheet problems | Direct tie to coursework; sequences were checked by script |
+| p53, oncogenes, checkpoints, RNase and similar tagged "Beyond the outline" | They are not in the supplied outlines |
+| E also triggers the dash | Repeated Shift opens Sticky Keys on Windows |
+| Browser speech for CORA instead of recordings | Keeps one file with no assets; the exact voice varies by computer |
+| Instructions plus a card before each phase | Owner requires readable instructions; players get time to read |
+| Stage 1 is built first, then reviewed | Settles the game's feel before the other stages |
+
+## Rules for whoever continues
+
+1. Follow GAME_PROMPT.md. Section 1.2 lists science errors already corrected; do not bring them back.
+2. Change facts only in the `BIO` object, and run the tests afterward.
+3. Make targeted edits to `public/index.html`; do not regenerate the whole file.
+4. Finish and check one milestone at a time, then commit.
+5. Never commit the lecture outlines. Check `git status` before each commit.
+6. Ask the owner before changing the ATP total, adding a dependency, or collecting any student data.
+
+## Message to paste into a new LLM
+
+> You are continuing an existing project in this folder. Read HANDOFF.md, then PLAN.md, then GAME_PROMPT.md. If `public/index.html` exists, skim its section banners before editing. Tell me the current milestone and what you will do next, then continue from there. Follow the "Rules for whoever continues" and update HANDOFF.md before you stop.
+
+If the new tool cannot read files, attach those three documents plus `public/index.html`, and the two outlines if science questions come up.
+
+## Session log
+
+| Date | Tool | What happened |
+|---|---|---|
+| 2026-12-30 | Claude Code (Opus 5.6) | Added the Spanish version and language toggle |
+| 2026-12-30 | Claude Code (Opus 5.6) | Added the narrator and instructions to the spec; built and tested Stage 1 |
+| 2026-12-30 | Claude Code (Opus 5.6) | Reviewed the outlines and draft prompt; wrote the specification, plan and handoff |

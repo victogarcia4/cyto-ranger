@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CYTO-RANGER: CELLULAR COMMAND</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#070B19;--panel:#0d1530;--line:#2b3f78;--ink:#e6f1ff;--dim:#a3b4d6;--cy:#3ff0e0;--gold:#ffd23f;--pink:#ff6fb5;--red:#ff6b6b;--gr:#7dff9a}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:ui-monospace,Consolas,Menlo,"DejaVu Sans Mono",monospace;overflow:hidden}
+canvas{position:fixed;inset:0;margin:auto;display:block}
+.screen{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(7,11,25,.82);overflow:auto}
+.screen[hidden]{display:none}
+.box{width:min(860px,100%);max-height:100%;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:24px 28px;margin:auto}
+.box.bare{background:none;border:0;text-align:center}
+h1{font-size:clamp(34px,7vw,76px);line-height:1;margin:0;color:var(--cy);letter-spacing:.02em;text-shadow:0 0 24px rgba(63,240,224,.55)}
+h1 small{display:block;font-size:.36em;color:var(--pink);margin-top:.5em;text-shadow:0 0 16px rgba(255,111,181,.5)}
+h2{margin:0 0 10px;color:var(--cy);font-size:24px}
+h3{margin:18px 0 6px;color:var(--gold);font-size:16px}
+p,li,td,th,label,dd,dt{font-size:16px;line-height:1.5}
+p{margin:8px 0}ol,ul{margin:6px 0;padding-left:26px}
+.dim{color:var(--dim)}.menu{display:grid;gap:10px;width:min(360px,100%);margin:26px auto 0}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+button,select,input[type=text]{font:inherit;font-size:16px;color:var(--ink);background:#14204a;border:1px solid #4a68b8;border-radius:4px;padding:11px 18px;cursor:pointer}
+button:hover{background:#1e2f68}
+button.go{background:var(--cy);color:#04121a;border-color:var(--cy);font-weight:700}
+button.go:hover{background:#8ff8ee}
+button[aria-pressed=true],button[aria-selected=true]{background:var(--gold);color:#1b1400;border-color:var(--gold)}
+button:disabled{opacity:.55;cursor:not-allowed}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
+table{border-collapse:collapse;width:100%;margin:8px 0}
+td,th{border-bottom:1px solid var(--line);padding:6px 10px 6px 0;text-align:left;vertical-align:top}
+th{color:var(--dim);font-weight:400}.num{text-align:right;font-variant-numeric:tabular-nums}
+.tot td{color:var(--gr);font-weight:700}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}.tabs button{padding:7px 12px;font-size:15px}
+kbd{border:1px solid #4a68b8;border-radius:3px;padding:1px 7px;background:#14204a;white-space:nowrap}
+.set{display:grid;grid-template-columns:1fr auto;gap:12px 20px;align-items:center}
+.set select{max-width:320px}
+.cap{min-height:1.5em;color:var(--gold);margin-top:18px}
+.tag{border:1px solid var(--pink);color:var(--pink);border-radius:3px;padding:0 6px;font-size:14px}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Cyto-Ranger game area"></canvas>
+<div id="ui"></div>
+<script>
+'use strict';
+/* ==================== CONFIG (tuning) ==================== */
+const CONFIG={W:1280,H:720,PLAY:{x:20,y:104,w:1020,h:536},BPM:130,
+  DIFF:{
+    easy:{name:'Homeostasis',sub:'Easy',haz:.65,spawn:.6,dmg:.6,regen:14,guide:0,timer:false,mult:1},
+    normal:{name:'Metabolic Stress',sub:'Normal',haz:1,spawn:1,dmg:1,regen:9,guide:6,timer:false,mult:1.5},
+    hard:{name:'Pathology',sub:'Hard',haz:1.4,spawn:1.5,dmg:1.4,regen:6,guide:Infinity,timer:true,mult:2.5}}};
+
+/* ==================== BIO (every fact, label and spoken line) ==================== */
+const BIO_EN={
+  codons:{AUG:'Met',AAC:'Asn',GUU:'Val',AGC:'Ser',UUU:'Phe',UUC:'Phe',GCA:'Ala',GGC:'Gly',AUU:'Ile',UAA:'STOP',UAG:'STOP',UGA:'STOP'},
+  genes:{G1:'TACTTGCAATCGATT',G2:'TACAAACGTCCGTAAATT',G3:'TACTAACGTCCGTAAATT',G4:'TACAAGCGTCCGTAAATT'},
+  ledger:[
+    {step:'Glycolysis',where:'Cytosol; no O₂ needed',out:'2 pyruvate, 2 NADH',nadh:2,fadh2:0,co2:0,atp:2},
+    {step:'Pyruvate to acetyl-CoA (×2)',where:'Mitochondrion',out:'2 acetyl-CoA, 2 NADH, 2 CO₂',nadh:2,fadh2:0,co2:2,atp:0},
+    {step:'Citric acid cycle (×2)',where:'Matrix',out:'6 NADH, 2 FADH₂, 4 CO₂',nadh:6,fadh2:2,co2:4,atp:2},
+    {step:'Electron transport chain',where:'Inner membrane (cristae)',out:'Water; O₂ is the final electron acceptor',nadh:0,fadh2:0,co2:0,atp:34},
+    {step:'Moving glycolysis NADH in',where:'Mitochondrial membrane',out:'Transport cost',nadh:0,fadh2:0,co2:0,atp:-2}],
+  entry:[{atp:0,nadh:0,fadh2:0,co2:0,o2:0},{atp:2,nadh:2,fadh2:0,co2:0,o2:0},{atp:2,nadh:4,fadh2:0,co2:2,o2:0},{atp:4,nadh:10,fadh2:2,co2:6,o2:0}],
+  mol:{
+    glucose:{label:'Glucose',c:'#4fd8ff',shape:'hex'},g3p:{label:'3-C sugar',c:'#8fb4ff',shape:'tri'},
+    pyruvate:{label:'Pyruvate',c:'#ff9f45',shape:'tri'},acetyl:{label:'Acetyl-CoA',c:'#c99bff',shape:'dia'},
+    nadh:{label:'NADH',c:'#ffd23f',shape:'circ'},fadh2:{label:'FADH₂',c:'#ff6fb5',shape:'sq'},
+    atp:{label:'ATP',c:'#7dff9a',shape:'star'},co2:{label:'CO₂',c:'#b9c4d8',shape:'three'},
+    o2:{label:'O₂',c:'#8fe3ff',shape:'two'},h:{label:'H⁺',c:'#ffffff',shape:'circ'},
+    ros:{label:'ROS',c:'#ff5a5a',shape:'spike'},perox:{label:'Peroxisome',c:'#3ff0e0',shape:'sq'}},
+  stage1:{title:'Cellular Respiration: The Powerhouse Run',
+    objective:'Follow one glucose from the cytosol to the cristae and finish with 36 net ATP.',
+    welcome:'Stage 1. Cellular respiration. Your mission: follow one glucose from the cytosol to the cristae, and finish with 36 net ATP.',
+    phases:[
+     {name:'Glycolysis',where:'Cytosol',time:80,
+      goal:'Split one glucose into 2 pyruvate. Net gain: 2 ATP and 2 NADH.',
+      tip:'Glycolysis needs no oxygen. Leave the O₂ alone.',
+      steps:[
+       {goal:'Shoot glucose twice to prime it',say:'Shoot the glucose twice. Each hit spends 1 ATP to prime it.'},
+       {goal:'Shoot each 3-carbon sugar twice',say:'Glucose has split into two 3-carbon sugars. Shoot each one twice to turn it into pyruvate.'},
+       {goal:'Collect 4 ATP and 2 NADH',say:'Now fly over the products. Collect all 4 ATP and both NADH.'}],
+      fact:'Glycolysis complete. One glucose became 2 pyruvate, with a net gain of 2 ATP and 2 NADH.'},
+     {name:'Pyruvate to Acetyl-CoA',where:'Mitochondrial membranes',time:95,
+      goal:'Bring 2 pyruvate into the matrix. Convert each to acetyl-CoA.',
+      tip:'Touch a molecule to tow it. A free radical hit makes you drop it.',
+      steps:[
+       {goal:'Touch a pyruvate to tow it',say:'Touch a pyruvate to tow it.'},
+       {goal:'Tow it through both membranes to the enzyme',say:'Tow the pyruvate through the outer pore, then the inner carrier, to the enzyme complex.'},
+       {goal:'Collect NADH and shoot CO₂ to clear it',say:'Pyruvate is now acetyl-CoA. Collect the NADH, and shoot the carbon dioxide to clear the waste.'}],
+      fact:'Conversion complete. Each pyruvate lost one carbon as CO₂ and became acetyl-CoA. You gained 2 NADH.'},
+     {name:'Citric Acid Cycle',where:'Mitochondrial matrix',time:130,
+      goal:'Run 2 turns. Collect 6 NADH, 2 FADH₂ and 2 ATP. Clear 4 CO₂.',
+      tip:'Enzymes work in order. Shoot only the enzyme next to the molecule on the ring.',
+      steps:[
+       {goal:'Tow acetyl-CoA to oxaloacetate',say:'Tow an acetyl-CoA to oxaloacetate, at the top of the ring. 2 carbons plus 4 carbons make citrate.'},
+       {goal:'Shoot the enzyme the molecule has reached',say:'Citrate formed. Follow the molecule around the ring, and shoot each enzyme as the molecule reaches it.'},
+       {goal:'Collect the products and clear CO₂',say:'Turn complete. Oxaloacetate is restored. Collect every product, and shoot the carbon dioxide.'}],
+      fact:'The cycle is complete. Two turns gave 6 NADH, 2 FADH₂, 2 ATP and 4 CO₂. The carriers now hold most of the energy.'},
+     {name:'Electron Transport Chain',where:'Inner membrane (cristae)',time:190,
+      goal:'Use 10 NADH, 2 FADH₂ and 6 O₂ to pump H⁺. Then return H⁺ through ATP synthase for 34 ATP.',
+      tip:'NADH goes to Complex I. FADH₂ goes to Complex II. O₂ goes to Complex IV. You can tow 4 at once.',
+      steps:[
+       {goal:'NADH to I, FADH₂ to II, O₂ to IV',say:'Tow NADH to Complex 1, and FADH₂ to Complex 2. Every 2 carriers need one O₂ at Complex 4, or the chain stalls.'},
+       {goal:'Guide H⁺ through ATP synthase',say:'The hydrogen ion gradient is ready. You are now in the intermembrane space. Fly near the hydrogen ions, and lead them down through ATP synthase.'}],
+      fact:'ATP synthase produced 34 ATP. Oxygen accepted the electrons and formed water.'}],
+    clear:'Stage clear. 38 ATP made, minus 2 to move the NADH from glycolysis into the mitochondrion. Final yield: 36 net ATP. Outstanding work, Ranger.',
+    note:'Your course uses 36 net ATP (38 maximum). Many current estimates are about 30–32, because NADH and FADH₂ yield closer to 2.5 and 1.5 ATP.'},
+  cycle:[
+    {enz:'Isocitrate DH',from:'Citrate',c:6,gives:['nadh','co2']},
+    {enz:'α-KG DH',from:'α-Ketoglutarate',c:5,gives:['nadh','co2']},
+    {enz:'Succinyl-CoA synthetase',from:'Succinyl-CoA',c:4,gives:['atp']},
+    {enz:'Succinate DH',from:'Succinate',c:4,gives:['fadh2']},
+    {enz:'Malate DH',from:'Malate',c:4,gives:['nadh']}],
+  wrong:{
+    o2gly:'Glycolysis does not need oxygen.',
+    order:'Not that enzyme yet. Follow the molecule.',
+    fadI:'FADH₂ enters at Complex II, not Complex I.',
+    nadII:'NADH enters at Complex I, not Complex II.',
+    stall:'Chain stalled. Bring O₂ to Complex IV.',
+    o2full:'Complex IV has oxygen. Deliver carriers next.',
+    o2place:'O₂ accepts electrons at Complex IV.'},
+  guides:[
+   {tab:'Goal',title:'How to succeed',html:`<p>You pilot an enzyme ship inside a human cell. You win by doing the right step in the right order, not by shooting fast.</p>
+     <ol><li><b>Listen or read.</b> CORA, your android guide, announces every step. Her words also appear at the bottom of the screen.</li>
+     <li><b>Check the step list</b> on the right. The highlighted step is what to do now.</li>
+     <li><b>Do the correct step.</b> Right actions raise your combo, up to ×8. A wrong one resets it and CORA tells you why.</li>
+     <li><b>Protect the cell.</b> Avoid or shoot the red free radicals (ROS). If Integrity reaches zero, you restart the current phase, not the whole stage.</li></ol>
+     <p>Not sure what to do? Press <kbd>H</kbd> and CORA repeats the step.</p>`},
+   {tab:'Controls',title:'Controls',html:`<table><tr><td>Move</td><td><kbd>W A S D</kbd> or arrow keys</td></tr>
+     <tr><td>Aim</td><td>Mouse. On keyboard only, you aim where you fly.</td></tr>
+     <tr><td>Fire Catalyst Bolt</td><td>Left click or <kbd>Space</kbd>; hold to repeat</td></tr>
+     <tr><td>ATP Overdrive (safe dash)</td><td><kbd>E</kbd>, <kbd>Shift</kbd> or right click; uses ATP energy</td></tr>
+     <tr><td>Pick up or tow</td><td>Fly into the molecule</td></tr>
+     <tr><td>Repeat instruction</td><td><kbd>H</kbd></td></tr><tr><td>Voice on/off</td><td><kbd>V</kbd></td></tr>
+     <tr><td>Music and sounds on/off</td><td><kbd>M</kbd></td></tr><tr><td>Pause</td><td><kbd>Esc</kbd> or <kbd>P</kbd></td></tr></table>`},
+   {tab:'Score',title:'Score and difficulty',html:`<ul><li>Each correct step scores 100 × combo × difficulty.</li><li>The combo fades if you stop making progress.</li>
+     <li>High accuracy earns a bonus at the end of the stage.</li><li>A phase restart costs 20% of your score.</li>
+     <li>A teal peroxisome clears every free radical on screen.</li><li>ATP <b>energy</b> powers your dash. ATP <b>yield</b> is what the cell has made. They are separate.</li></ul>
+     <table><tr><th>Mode</th><th>What changes</th><th>Score</th></tr><tr><td>Homeostasis (Easy)</td><td>Slow hazards; an arrow always shows the target</td><td>×1</td></tr>
+     <tr><td>Metabolic Stress (Normal)</td><td>The arrow appears after 6 seconds without progress</td><td>×1.5</td></tr>
+     <tr><td>Pathology (Hard)</td><td>Fast hazards, timed phases, no arrow</td><td>×2.5</td></tr></table>`},
+   {tab:'Stage 1',title:'Stage 1: Cellular Respiration',stage1:true},
+   {tab:'Stage 2',title:'Stage 2: Protein Synthesis',soon:true,html:`<p><b>Goal:</b> build a protein from a gene.</p><ol><li>Transcription: match RNA bases to the DNA template. RNA uses U, not T.</li><li>Export the mRNA through a nuclear pore.</li><li>Translation: catch the tRNA whose anticodon matches the codon. Start at AUG.</li><li>At the stop codon, load the release factor.</li></ol>`},
+   {tab:'Stage 3',title:'Stage 3: Cell Cycle',soon:true,html:`<p><b>Goal:</b> reach M phase with undamaged DNA.</p><ol><li>G₁: join cyclin to CDK and repair DNA.</li><li>S: copy the DNA, pairing A–T and G–C.</li><li>G₂: check the copies.</li><li>Boss: restore p53 and silence the oncogene's growth signals.</li></ol>`},
+   {tab:'Stage 4',title:'Stage 4: Mitosis',soon:true,html:`<p><b>Goal:</b> make two identical daughter cells.</p><ol><li>Prophase: condense the chromosomes.</li><li>Metaphase: attach spindle fibers and align at the plate.</li><li>Anaphase: split the centromeres.</li><li>Telophase and cytokinesis: pinch the cell in two.</li></ol>`}]
+};
+
+/* ==================== ES (Spanish text, keyed by the English original) ==================== */
+/* English is the source. Any text missing here falls back to English; tests/logic.test.js reports gaps in BIO. */
+const ES={
+  /* molecules, enzymes, places */
+  'Glucose':'Glucosa','3-C sugar':'Azúcar de 3 C','Pyruvate':'Piruvato','Acetyl-CoA':'Acetil-CoA','ROS':'ERO','Peroxisome':'Peroxisoma',
+  'Isocitrate DH':'Isocitrato DH','α-KG DH':'α-CG DH','Succinyl-CoA synthetase':'Succinil-CoA sintetasa','Succinate DH':'Succinato DH','Malate DH':'Malato DH','Pyruvate DH':'Piruvato DH',
+  'Citrate':'Citrato','α-Ketoglutarate':'α-Cetoglutarato','Succinyl-CoA':'Succinil-CoA','Succinate':'Succinato','Malate':'Malato','Oxaloacetate':'Oxaloacetato','Oxaloacetate (4 C)':'Oxaloacetato (4 C)',
+  'CYTOSOL':'CITOSOL','INTERMEMBRANE':'INTERMEMBRANA','INTERMEMBRANE SPACE':'ESPACIO INTERMEMBRANA','MATRIX':'MATRIZ','Pore':'Poro','Pyruvate carrier':'Transportador de piruvato','ATP synthase':'ATP sintasa',
+  /* ledger */
+  'Glycolysis':'Glucólisis','Cytosol; no O₂ needed':'Citosol; no requiere O₂','2 pyruvate, 2 NADH':'2 piruvatos, 2 NADH','Pyruvate to acetyl-CoA (×2)':'Piruvato a acetil-CoA (×2)','Mitochondrion':'Mitocondria','2 acetyl-CoA, 2 NADH, 2 CO₂':'2 acetil-CoA, 2 NADH, 2 CO₂',
+  'Citric acid cycle (×2)':'Ciclo del ácido cítrico (×2)','Matrix':'Matriz','6 NADH, 2 FADH₂, 4 CO₂':'6 NADH, 2 FADH₂, 4 CO₂','Electron transport chain':'Cadena de transporte de electrones','Inner membrane (cristae)':'Membrana interna (crestas)','Water; O₂ is the final electron acceptor':'Agua; el O₂ es el aceptor final de electrones',
+  'Moving glycolysis NADH in':'Entrada del NADH de la glucólisis','Mitochondrial membrane':'Membrana mitocondrial','Transport cost':'Costo de transporte',
+  /* stage 1 */
+  'Cellular Respiration: The Powerhouse Run':'Respiración celular: la ruta de la energía',
+  'Follow one glucose from the cytosol to the cristae and finish with 36 net ATP.':'Sigue una glucosa desde el citosol hasta las crestas y termina con 36 ATP netos.',
+  'Stage 1. Cellular respiration. Your mission: follow one glucose from the cytosol to the cristae, and finish with 36 net ATP.':'Nivel 1. Respiración celular. Tu misión: sigue una glucosa desde el citosol hasta las crestas, y termina con 36 ATP netos.',
+  'Cytosol':'Citosol','Split one glucose into 2 pyruvate. Net gain: 2 ATP and 2 NADH.':'Divide una glucosa en 2 piruvatos. Ganancia neta: 2 ATP y 2 NADH.','Glycolysis needs no oxygen. Leave the O₂ alone.':'La glucólisis no necesita oxígeno. No dispares al O₂.',
+  'Shoot glucose twice to prime it':'Dispara 2 veces a la glucosa para activarla','Shoot the glucose twice. Each hit spends 1 ATP to prime it.':'Dispara dos veces a la glucosa. Cada impacto gasta 1 ATP para activarla.',
+  'Shoot each 3-carbon sugar twice':'Dispara 2 veces a cada azúcar de 3 carbonos','Glucose has split into two 3-carbon sugars. Shoot each one twice to turn it into pyruvate.':'La glucosa se dividió en dos azúcares de 3 carbonos. Dispara dos veces a cada uno para convertirlo en piruvato.',
+  'Collect 4 ATP and 2 NADH':'Recoge 4 ATP y 2 NADH','Now fly over the products. Collect all 4 ATP and both NADH.':'Ahora vuela sobre los productos. Recoge los 4 ATP y los 2 NADH.',
+  'Glycolysis complete. One glucose became 2 pyruvate, with a net gain of 2 ATP and 2 NADH.':'Glucólisis completa. Una glucosa se convirtió en 2 piruvatos, con una ganancia neta de 2 ATP y 2 NADH.',
+  'Pyruvate to Acetyl-CoA':'De piruvato a acetil-CoA','Mitochondrial membranes':'Membranas mitocondriales','Bring 2 pyruvate into the matrix. Convert each to acetyl-CoA.':'Lleva 2 piruvatos a la matriz. Convierte cada uno en acetil-CoA.','Touch a molecule to tow it. A free radical hit makes you drop it.':'Toca una molécula para remolcarla. Si te golpea un radical libre, la sueltas.',
+  'Touch a pyruvate to tow it':'Toca un piruvato para remolcarlo','Touch a pyruvate to tow it.':'Toca un piruvato para remolcarlo.','Tow it through both membranes to the enzyme':'Remólcalo por las dos membranas hasta la enzima',
+  'Tow the pyruvate through the outer pore, then the inner carrier, to the enzyme complex.':'Remolca el piruvato por el poro externo, luego por el transportador interno, hasta el complejo enzimático.',
+  'Collect NADH and shoot CO₂ to clear it':'Recoge el NADH y dispara al CO₂ para eliminarlo','Pyruvate is now acetyl-CoA. Collect the NADH, and shoot the carbon dioxide to clear the waste.':'El piruvato ya es acetil-CoA. Recoge el NADH, y dispara al dióxido de carbono para eliminar el desecho.',
+  'Conversion complete. Each pyruvate lost one carbon as CO₂ and became acetyl-CoA. You gained 2 NADH.':'Conversión completa. Cada piruvato perdió un carbono como CO₂ y se convirtió en acetil-CoA. Ganaste 2 NADH.',
+  'Citric Acid Cycle':'Ciclo del ácido cítrico','Mitochondrial matrix':'Matriz mitocondrial','Run 2 turns. Collect 6 NADH, 2 FADH₂ and 2 ATP. Clear 4 CO₂.':'Completa 2 vueltas. Recoge 6 NADH, 2 FADH₂ y 2 ATP. Elimina 4 CO₂.','Enzymes work in order. Shoot only the enzyme next to the molecule on the ring.':'Las enzimas actúan en orden. Dispara solo a la enzima que está junto a la molécula del anillo.',
+  'Tow acetyl-CoA to oxaloacetate':'Remolca acetil-CoA al oxaloacetato','Tow an acetyl-CoA to oxaloacetate, at the top of the ring. 2 carbons plus 4 carbons make citrate.':'Remolca un acetil-CoA al oxaloacetato, en la parte superior del anillo. 2 carbonos más 4 carbonos forman citrato.',
+  'Shoot the enzyme the molecule has reached':'Dispara a la enzima a la que llegó la molécula','Citrate formed. Follow the molecule around the ring, and shoot each enzyme as the molecule reaches it.':'Se formó citrato. Sigue la molécula por el anillo, y dispara a cada enzima cuando la molécula llegue a ella.',
+  'Collect the products and clear CO₂':'Recoge los productos y elimina el CO₂','Turn complete. Oxaloacetate is restored. Collect every product, and shoot the carbon dioxide.':'Vuelta completa. El oxaloacetato se regeneró. Recoge todos los productos, y dispara al dióxido de carbono.',
+  'The cycle is complete. Two turns gave 6 NADH, 2 FADH₂, 2 ATP and 4 CO₂. The carriers now hold most of the energy.':'Ciclo completo. Dos vueltas dieron 6 NADH, 2 FADH₂, 2 ATP y 4 CO₂. Los transportadores de electrones guardan ahora la mayor parte de la energía.',
+  'Electron Transport Chain':'Cadena de transporte de electrones','Use 10 NADH, 2 FADH₂ and 6 O₂ to pump H⁺. Then return H⁺ through ATP synthase for 34 ATP.':'Usa 10 NADH, 2 FADH₂ y 6 O₂ para bombear H⁺. Luego devuelve los H⁺ por la ATP sintasa para obtener 34 ATP.',
+  'NADH goes to Complex I. FADH₂ goes to Complex II. O₂ goes to Complex IV. You can tow 4 at once.':'El NADH va al Complejo I. El FADH₂ va al Complejo II. El O₂ va al Complejo IV. Puedes remolcar 4 a la vez.',
+  'NADH to I, FADH₂ to II, O₂ to IV':'NADH al I, FADH₂ al II, O₂ al IV','Tow NADH to Complex 1, and FADH₂ to Complex 2. Every 2 carriers need one O₂ at Complex 4, or the chain stalls.':'Remolca NADH al Complejo 1, y FADH₂ al Complejo 2. Cada 2 transportadores necesitan un O₂ en el Complejo 4, o la cadena se detiene.',
+  'Guide H⁺ through ATP synthase':'Guía los H⁺ por la ATP sintasa','The hydrogen ion gradient is ready. You are now in the intermembrane space. Fly near the hydrogen ions, and lead them down through ATP synthase.':'El gradiente de iones de hidrógeno está listo. Ahora estás en el espacio intermembrana. Vuela cerca de los iones de hidrógeno, y guíalos hacia abajo por la ATP sintasa.',
+  'ATP synthase produced 34 ATP. Oxygen accepted the electrons and formed water.':'La ATP sintasa produjo 34 ATP. El oxígeno aceptó los electrones y formó agua.',
+  'Stage clear. 38 ATP made, minus 2 to move the NADH from glycolysis into the mitochondrion. Final yield: 36 net ATP. Outstanding work, Ranger.':'Nivel superado. Se produjeron 38 ATP, menos 2 para llevar el NADH de la glucólisis a la mitocondria. Rendimiento final: 36 ATP netos. Excelente trabajo, Ranger.',
+  'Your course uses 36 net ATP (38 maximum). Many current estimates are about 30–32, because NADH and FADH₂ yield closer to 2.5 and 1.5 ATP.':'Tu curso usa 36 ATP netos (máximo 38). Muchas estimaciones actuales dan unos 30–32, porque el NADH y el FADH₂ rinden cerca de 2.5 y 1.5 ATP.',
+  /* corrections */
+  'Glycolysis does not need oxygen.':'La glucólisis no necesita oxígeno.','Not that enzyme yet. Follow the molecule.':'Esa enzima todavía no. Sigue la molécula.','FADH₂ enters at Complex II, not Complex I.':'El FADH₂ entra por el Complejo II, no por el Complejo I.','NADH enters at Complex I, not Complex II.':'El NADH entra por el Complejo I, no por el Complejo II.',
+  'Chain stalled. Bring O₂ to Complex IV.':'Cadena detenida. Lleva O₂ al Complejo IV.','Complex IV has oxygen. Deliver carriers next.':'El Complejo IV ya tiene oxígeno. Ahora entrega transportadores.','O₂ accepts electrons at Complex IV.':'El O₂ acepta electrones en el Complejo IV.',
+  /* floating text and lines spoken during play */
+  '−1 ATP: primed':'−1 ATP: activada','Oxidized: NADH':'Oxidado: NADH','Pyruvate!':'¡Piruvato!','CO₂ cleared':'CO₂ eliminado','Acetyl-CoA (2 C)':'Acetil-CoA (2 C)','2 C + 4 C = citrate (6 C)':'2 C + 4 C = citrato (6 C)','O₂ → water':'O₂ → agua','NADH oxidized to NAD⁺':'NADH oxidado a NAD⁺','FADH₂ oxidized to FAD':'FADH₂ oxidado a FAD','+2 ATP':'+2 ATP','Needs O₂':'Falta O₂','Free radicals neutralized':'Radicales libres neutralizados',
+  'One more. Go back for the second pyruvate.':'Falta uno. Regresa por el segundo piruvato.','Start turn 2. Tow the second acetyl-CoA to oxaloacetate.':'Comienza la vuelta 2. Remolca el segundo acetil-CoA al oxaloacetato.','Free radical hit. Integrity {0} percent.':'Impacto de radical libre. Integridad: {0} por ciento.',
+  'Time is up.':'Se acabó el tiempo.','Cellular integrity lost.':'Se perdió la integridad celular.','Restarting this phase. You can do this, Ranger.':'Reiniciamos esta fase. Tú puedes, Ranger.','Voice on.':'Voz activada.','Voice off. Captions stay on.':'Voz desactivada. Los subtítulos siguen activos.',
+  /* HUD */
+  'SCORE':'PUNTOS','COMBO':'COMBO','INTEGRITY':'INTEGRIDAD','ATP ENERGY (DASH)':'ENERGÍA ATP','STAGE 1 · PHASE {0} OF 4':'NIVEL 1 · FASE {0} DE 4','TIME {0}':'TIEMPO {0}','VOICE OFF':'SIN VOZ','SOUND OFF':'SIN SONIDO','NOW: {0}':'AHORA: {0}','H repeat · V voice · M sound · Esc pause':'H repetir · V voz · M sonido · Esc pausa',
+  'ATP YIELD':'ATP PRODUCIDO','goal 36 net':'meta: 36','O₂ used':'O₂ usado','STEPS':'PASOS','ATP made {0} of 34':'ATP: {0} de 34','Delivered {0} of 12':'Entregados: {0} de 12','Turn {0} of 2':'Vuelta {0} de 2','STALLED: needs O₂':'DETENIDA: falta O₂','Each H⁺ shown stands for a group of ions.':'Cada H⁺ representa un grupo de iones.',
+  /* menus */
+  'CELLULAR COMMAND':'COMANDO CELULAR','Cyto-Ranger game area':'Área de juego de Cyto-Ranger','This game needs a keyboard. Please open it on a computer.':'Este juego necesita un teclado. Ábrelo en una computadora.','Turn your sound on. CORA, your android guide, will talk you through every step.':'Activa el sonido. CORA, tu guía androide, te explicará cada paso.','Power up':'Encender',
+  'Cyto-Ranger online. I am CORA, your android guide. Choose Play to begin, or How to play to read the instructions.':'Cyto-Ranger en línea. Soy CORA, tu guía androide. Elige Jugar para comenzar, o Cómo jugar para leer las instrucciones.',
+  'Play':'Jugar','How to play':'Cómo jugar','Practice a phase':'Practicar una fase','High scores':'Mejores puntajes','Settings':'Ajustes','Select your difficulty.':'Elige la dificultad.','Select difficulty':'Elige la dificultad',
+  'Homeostasis':'Homeostasis','Metabolic Stress':'Estrés metabólico','Pathology':'Patología','Easy. Slow hazards, and an arrow always shows the target.':'Fácil. Peligros lentos, y una flecha siempre muestra el objetivo.','Normal. The arrow appears if you get stuck.':'Normal. La flecha aparece si te atascas.','Hard. Fast hazards, timed phases, no arrow.':'Difícil. Peligros rápidos, fases con tiempo límite, sin flecha.',
+  'Back':'Volver','Stage {0}: {1}':'Nivel {0}: {1}','Move':'Mover','Space':'Espacio','or arrows · Aim with the mouse · Fire':'o flechas · Apunta con el ratón · Dispara','or click · Dash':'o clic · Turbo','· Repeat step':'· Repetir paso','Continue':'Continuar','Read Stage 1 instructions':'Leer instrucciones del Nivel 1',
+  'Phase {0}.':'Fase {0}.','Phase {0} of 4: {1}':'Fase {0} de 4: {1}','Phase {0}: {1} ({2})':'Fase {0}: {1} ({2})','Goal:':'Meta:','Tip:':'Consejo:','Start phase':'Iniciar fase','Not playable yet':'Aún no disponible','Read this page aloud':'Leer esta página en voz alta',
+  'Practice':'Práctica','Jump straight to one phase. Practice scores are not saved.':'Ve directo a una fase. Los puntajes de práctica no se guardan.','Stage 1: Cellular Respiration':'Nivel 1: Respiración celular','In development':'En desarrollo','Protein Synthesis':'Síntesis de proteínas','Cell Cycle Regulation':'Regulación del ciclo celular','Mitosis':'Mitosis',
+  'High scores: Stage 1':'Mejores puntajes: Nivel 1','No scores yet. Finish Stage 1 to set the first one.':'Aún no hay puntajes. Termina el Nivel 1 para registrar el primero.',
+  "CORA's voice":'Voz de CORA','Voice narration':'Narración por voz','Voice':'Voz','Automatic: US female':'Automática: voz femenina','Speed':'Velocidad','Voice volume':'Volumen de la voz','Test voice':'Probar voz','Sound and display':'Sonido y pantalla','Music and sounds':'Música y sonidos','Music volume':'Volumen de la música','Effects volume':'Volumen de los efectos','CRT scanlines':'Líneas de pantalla CRT','Screen shake':'Vibración de pantalla','Reduced motion':'Movimiento reducido',
+  'Android guide CORA online. Shoot the glucose twice. Each hit spends 1 ATP.':'Guía androide CORA en línea. Dispara dos veces a la glucosa. Cada impacto gasta 1 ATP.',
+  'Using {0}.':'Usando {0}.','No speech voice was found on this computer. CORA will use captions only.':'No se encontró una voz en español en esta computadora. CORA usará solo subtítulos. Para agregar una en Windows, abre Configuración, Hora e idioma, Voz.',
+  'No US female voice was found on this computer. Using {0}. To add one in Windows, open Settings, Time and language, Speech.':'No se identificó una voz femenina en español en esta computadora. Usando {0}. Para agregar una en Windows, abre Configuración, Hora e idioma, Voz.',
+  'Paused':'Pausa','Current step: {0}':'Paso actual: {0}','Resume':'Reanudar','Restart phase':'Reiniciar fase','Quit to title':'Salir al inicio','You restart this phase, not the whole stage. Your score drops by 20%.':'Reinicias esta fase, no todo el nivel. Tu puntaje baja un 20%.','Try again':'Intentar de nuevo','Read the instructions':'Leer las instrucciones',
+  'Stage 1 clear: {0} net ATP':'Nivel 1 superado: {0} ATP netos','Step':'Paso','Location':'Lugar','Products':'Productos','Net from one glucose':'Neto por una glucosa','10 NADH and 2 FADH₂ used':'10 NADH y 2 FADH₂ usados','Beyond the outline':'Más allá del curso','Free radicals (ROS), the pyruvate carrier, and the individual cycle enzymes and numbered complexes.':'Los radicales libres (ERO), el transportador de piruvato, cada enzima del ciclo y los complejos numerados.',
+  'Score {0}':'Puntaje: {0}','(accuracy {0}%, bonus {1})':'(precisión {0}%, bono {1})','New high score. Your initials:':'Nuevo récord. Tus iniciales:','Save score':'Guardar puntaje','Play again':'Jugar otra vez','Title screen':'Pantalla de inicio','Phase complete':'Fase completa','Next phase':'Siguiente fase',
+  /* How to Play tabs and titles */
+  'Goal':'Meta','How to succeed':'Cómo lograrlo','Controls':'Controles','Score':'Puntaje','Score and difficulty':'Puntaje y dificultad','Stage 1':'Nivel 1','Stage 2':'Nivel 2','Stage 3':'Nivel 3','Stage 4':'Nivel 4','Stage 2: Protein Synthesis':'Nivel 2: Síntesis de proteínas','Stage 3: Cell Cycle':'Nivel 3: Ciclo celular','Stage 4: Mitosis':'Nivel 4: Mitosis'};
+/* How to Play pages, same order as BIO.guides */
+const ES_PAGES=[
+  `<p>Pilotas una nave enzimática dentro de una célula humana. Ganas al hacer el paso correcto en el orden correcto, no por disparar rápido.</p>
+     <ol><li><b>Escucha o lee.</b> CORA, tu guía androide, anuncia cada paso. Sus palabras también aparecen en la parte inferior de la pantalla.</li>
+     <li><b>Revisa la lista de pasos</b> a la derecha. El paso resaltado es lo que debes hacer ahora.</li>
+     <li><b>Haz el paso correcto.</b> Cada acierto sube tu combo, hasta ×8. Un error lo reinicia y CORA te explica por qué.</li>
+     <li><b>Protege la célula.</b> Esquiva o dispara a los radicales libres rojos (ERO). Si la integridad llega a cero, reinicias la fase actual, no todo el nivel.</li></ol>
+     <p>¿No sabes qué hacer? Presiona <kbd>H</kbd> y CORA repite el paso.</p>`,
+  `<table><tr><td>Mover</td><td><kbd>W A S D</kbd> o flechas</td></tr>
+     <tr><td>Apuntar</td><td>Ratón. Si usas solo el teclado, apuntas hacia donde vuelas.</td></tr>
+     <tr><td>Disparar rayo catalizador</td><td>Clic izquierdo o <kbd>Espacio</kbd>; mantén presionado para repetir</td></tr>
+     <tr><td>Turbo ATP (impulso seguro)</td><td><kbd>E</kbd>, <kbd>Shift</kbd> o clic derecho; usa energía ATP</td></tr>
+     <tr><td>Recoger o remolcar</td><td>Vuela hacia la molécula</td></tr>
+     <tr><td>Repetir instrucción</td><td><kbd>H</kbd></td></tr><tr><td>Activar o desactivar la voz</td><td><kbd>V</kbd></td></tr>
+     <tr><td>Activar o desactivar música y sonidos</td><td><kbd>M</kbd></td></tr><tr><td>Pausa</td><td><kbd>Esc</kbd> o <kbd>P</kbd></td></tr></table>`,
+  `<ul><li>Cada paso correcto vale 100 × combo × dificultad.</li><li>El combo baja si dejas de avanzar.</li>
+     <li>Una precisión alta da un bono al final del nivel.</li><li>Reiniciar una fase cuesta el 20% de tu puntaje.</li>
+     <li>Un peroxisoma turquesa elimina todos los radicales libres de la pantalla.</li><li>La <b>energía</b> ATP alimenta tu turbo. El ATP <b>producido</b> es lo que ha fabricado la célula. Son cosas distintas.</li></ul>
+     <table><tr><th>Modo</th><th>Qué cambia</th><th>Puntaje</th></tr><tr><td>Homeostasis (fácil)</td><td>Peligros lentos; una flecha siempre muestra el objetivo</td><td>×1</td></tr>
+     <tr><td>Estrés metabólico (normal)</td><td>La flecha aparece tras 6 segundos sin avanzar</td><td>×1.5</td></tr>
+     <tr><td>Patología (difícil)</td><td>Peligros rápidos, fases con tiempo límite, sin flecha</td><td>×2.5</td></tr></table>`,
+  null,
+  `<p><b>Meta:</b> construir una proteína a partir de un gen.</p><ol><li>Transcripción: une las bases del ARN con la plantilla de ADN. El ARN usa U, no T.</li><li>Exporta el ARNm por un poro nuclear.</li><li>Traducción: atrapa el ARNt cuyo anticodón corresponde al codón. Comienza en AUG.</li><li>En el codón de terminación, carga el factor de liberación.</li></ol>`,
+  `<p><b>Meta:</b> llegar a la fase M con el ADN sin daños.</p><ol><li>G₁: une la ciclina a la CDK y repara el ADN.</li><li>S: copia el ADN, emparejando A–T y G–C.</li><li>G₂: revisa las copias.</li><li>Jefe: restaura p53 y silencia las señales de crecimiento del oncogén.</li></ol>`,
+  `<p><b>Meta:</b> formar dos células hijas idénticas.</p><ol><li>Profase: condensa los cromosomas.</li><li>Metafase: une las fibras del huso y alinea los cromosomas en la placa.</li><li>Anafase: divide los centrómeros.</li><li>Telofase y citocinesis: estrangula la célula en dos.</li></ol>`];
+/* tr: translate one text. tf: translate a template, then fill {0}, {1}... */
+let LANG='en';const MISSING=new Set();
+function tr(s){if(LANG==='en'||typeof s!=='string')return s;const k=s.trim();if(ES[k]!==undefined)return s.replace(k,()=>ES[k]);if(/[A-Za-z]{3}/.test(k))MISSING.add(k);return s}
+const tf=(s,...a)=>tr(s).replace(/\{(\d)\}/g,(m,i)=>a[i]);
+const NOT_TEXT=new Set(['shape','c','codons','genes','gives','html']);
+const localize=v=>typeof v==='string'?(ES[v]??v):Array.isArray(v)?v.map(localize):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).map(([k,x])=>[k,NOT_TEXT.has(k)?x:localize(x)])):v;
+const BIO_ES=localize(BIO_EN);BIO_ES.guides.forEach((g,i)=>{if(ES_PAGES[i])g.html=ES_PAGES[i]});
+let BIO=BIO_EN;
+function setLanguage(l){LANG=l==='es'?'es':'en';BIO=LANG==='es'?BIO_ES:BIO_EN}
+
+/* ==================== PURE LOGIC (testable without a browser) ==================== */
+const PAIR={A:'U',T:'A',C:'G',G:'C'};
+const complement=dna=>[...dna].map(b=>{if(!PAIR[b])throw new Error('Not a DNA base: '+b);return PAIR[b]}).join('');
+function translate(mrna){const out=[];for(let i=0;i+2<mrna.length;i+=3){const a=BIO.codons[mrna.slice(i,i+3)];if(!a)throw new Error('Unknown codon '+mrna.slice(i,i+3));if(a==='STOP')break;out.push(a)}return out}
+function atpLedger(){const s=k=>BIO.ledger.reduce((t,r)=>t+r[k],0);const net=s('atp');return{net,max:net+2,nadh:s('nadh'),fadh2:s('fadh2'),co2:s('co2')}}
+const points=(combo,mult,base=100)=>Math.round(base*combo*mult);
+/* Turns on-screen text into words a speech engine reads correctly. */
+const sayable=t=>LANG==='es'?t.replace(/FADH₂/g,'F A D H 2').replace(/NADH/g,'N A D H').replace(/\bATP\b/g,'A T P').replace(/CO₂/g,'dióxido de carbono').replace(/O₂/g,'oxígeno').replace(/H⁺/g,'iones de hidrógeno')
+  .replace(/(acetil|succinil)-CoA/gi,'$1 co-A').replace(/\bERO\b/g,'radicales libres').replace(/Complejo IV/g,'Complejo 4').replace(/Complejo II\b/g,'Complejo 2').replace(/Complejo I\b/g,'Complejo 1').replace(/×\s*(\d)/g,'por $1').replace(/[–—]/g,' a ')
+  :t.replace(/FADH₂/g,'F A D H 2').replace(/NADH/g,'N A D H').replace(/\bATP\b/g,'A T P').replace(/CO₂/g,'carbon dioxide').replace(/O₂/g,'oxygen')
+  .replace(/H⁺/g,'hydrogen ions').replace(/acetyl-CoA/gi,'acetyl co-A').replace(/succinyl-CoA/gi,'succinyl co-A').replace(/ROS\b/g,'free radicals').replace(/cristae/gi,'kristee')
+  .replace(/Complex IV/g,'Complex 4').replace(/Complex II\b/g,'Complex 2').replace(/Complex I\b/g,'Complex 1').replace(/×\s*(\d)/g,'times $1').replace(/[–—]/g,' to ');
+/* Prefers US female voices installed on the computer, so narration works offline. */
+const FEMALE=/zira|aria|jenny|michelle|ava|emma|ana\b|samantha|allison|susan|victoria|joanna|salli|kendra|nicky|noelle|google us english|female/i;
+const MALE=/david|mark|guy|christopher|eric|roger|steffan|brian|andrew|alex\b|fred|tom\b|aaron|evan|nathan|albert|ralph|junior|reed|rocko|eddy|grandpa|\bmale/i;
+const FEMALE_ES=/sabina|paloma|dalia|helena|laura|elvira|m[oó]nica|paulina|marisol|ang[eé]lica|soledad|isabela|francisca|salom[eé]|lupe|penelope|google español de estados unidos|female|femenin/i;
+const MALE_ES=/ra[uú]l|pablo|alonso|jorge|[aá]lvaro|juan|diego|carlos|enrique|miguel|andr[eé]s|gonzalo|eddy|reed|rocko|grandpa|abuelo|\bmale/i;
+/* Spanish: US Spanish first, then Mexico, then any other Spanish voice. Never an English voice reading Spanish. */
+function pickVoiceES(list,saved){const v=list.find(x=>x.voiceURI===saved);if(v)return{voice:v,exact:true};
+  const score=x=>(FEMALE_ES.test(x.name)?10:0)-(MALE_ES.test(x.name)?20:0)+(/US$/i.test(x.lang)?5:/MX$/i.test(x.lang)?4:0)+(x.localService?2:0);
+  const best=list.filter(x=>/^es/i.test(x.lang)).sort((a,b)=>score(b)-score(a))[0]||null;return{voice:best,exact:!!best&&FEMALE_ES.test(best.name)&&!MALE_ES.test(best.name)}}
+function pickVoice(list,saved,lang='en'){if(lang==='es')return pickVoiceES(list,saved);const v=list.find(x=>x.voiceURI===saved);if(v)return{voice:v,exact:true};
+  const us=list.filter(x=>/^en[-_]US/i.test(x.lang));const score=x=>(FEMALE.test(x.name)?10:0)-(MALE.test(x.name)?20:0)+(x.localService?2:0);
+  const best=us.sort((a,b)=>score(b)-score(a))[0]||list.find(x=>/^en/i.test(x.lang))||null;
+  return{voice:best,exact:!!best&&/^en[-_]US/i.test(best.lang)&&FEMALE.test(best.name)&&!MALE.test(best.name)}}
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),rand=(a,b)=>a+Math.random()*(b-a),dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),TAU=Math.PI*2;
+
+/* ==================== Storage ==================== */
+class Store{constructor(){this.mem={};try{localStorage.setItem('cr_t','1');localStorage.removeItem('cr_t');this.ok=true}catch(e){this.ok=false}}
+  get(k,d){try{const v=this.ok?localStorage.getItem('cr_'+k):this.mem[k];return v==null?d:JSON.parse(v)}catch(e){return d}}
+  set(k,v){const s=JSON.stringify(v);this.mem[k]=s;try{if(this.ok)localStorage.setItem('cr_'+k,s)}catch(e){}}}
+
+/* ==================== Input ==================== */
+class Input{constructor(game){this.g=game;this.keys=new Set();this.mouse={x:640,y:300,down:false,t:-99};this.dash=false;
+  addEventListener('keydown',e=>{const k=e.code,playing=game.state==='play';
+    if(playing&&/^(Arrow|Space)/.test(k))e.preventDefault();
+    if(e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
+    if(e.target.matches&&e.target.matches('input[type=text]'))return;
+    if(k==='KeyM')return game.toggleSound();if(k==='KeyV')return game.toggleVoice();
+    if(k==='Escape'||k==='KeyP'){if(playing)return game.pause();if(game.state==='paused')return game.resume()}
+    if(playing){if(k==='KeyH')return game.stage.repeat();if(k==='KeyE'||k.startsWith('Shift'))this.dash=true;this.keys.add(k)}
+    else game.ui.nav(e)});
+  addEventListener('keyup',e=>this.keys.delete(e.code));
+  addEventListener('blur',()=>{this.clear();game.pause()});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){game.pause();game.cora.stop()}});
+  const c=game.canvas;
+  addEventListener('mousemove',e=>{const r=c.getBoundingClientRect();this.mouse.x=(e.clientX-r.left)/r.width*CONFIG.W;this.mouse.y=(e.clientY-r.top)/r.height*CONFIG.H;this.mouse.t=game.time});
+  c.addEventListener('mousedown',e=>{if(e.button===0)this.mouse.down=true;if(e.button===2)this.dash=true});
+  addEventListener('mouseup',()=>this.mouse.down=false);c.addEventListener('contextmenu',e=>e.preventDefault())}
+  clear(){this.keys.clear();this.mouse.down=false;this.dash=false}
+  axis(){const k=this.keys,h=(...a)=>a.some(x=>k.has(x))?1:0;let x=h('KeyD','ArrowRight')-h('KeyA','ArrowLeft'),y=h('KeyS','ArrowDown')-h('KeyW','ArrowUp');const l=Math.hypot(x,y)||1;return{x:x/l,y:y/l}}
+  get fire(){return this.mouse.down||this.keys.has('Space')}}
+
+/* ==================== AudioEngine (all synthesized) ==================== */
+class AudioEngine{constructor(set){this.s=set;this.ctx=null;this.tense=false;this.step=0;this.playing=false}
+  start(){if(!this.ctx){const A=window.AudioContext||window.webkitAudioContext;if(!A)return;this.ctx=new A();const g=()=>this.ctx.createGain();
+      this.master=g();this.music=g();this.duckG=g();this.fx=g();this.music.connect(this.duckG);this.duckG.connect(this.master);this.fx.connect(this.master);this.master.connect(this.ctx.destination);
+      const n=this.ctx.createBuffer(1,this.ctx.sampleRate*.3,this.ctx.sampleRate),d=n.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;this.noise=n}
+    this.apply();this.ctx.resume()}
+  apply(){if(!this.ctx)return;this.master.gain.value=this.s.sound?1:0;this.music.gain.value=this.s.music*.5;this.fx.gain.value=this.s.sfx*.7}
+  duck(on){if(this.ctx)this.duckG.gain.setTargetAtTime(on?.3:1,this.ctx.currentTime,.08)}
+  tone(f,t,d,type,v,out,f2){const o=this.ctx.createOscillator(),g=this.ctx.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+d);
+    g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0008,t+d);o.connect(g);g.connect(out);o.start(t);o.stop(t+d+.02)}
+  hiss(t,d,v,out,hp){const s=this.ctx.createBufferSource(),g=this.ctx.createGain(),f=this.ctx.createBiquadFilter();s.buffer=this.noise;f.type='highpass';f.frequency.value=hp;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0008,t+d);s.connect(f);f.connect(g);g.connect(out);s.start(t);s.stop(t+d)}
+  playMusic(on){if(!this.ctx)return;if(on&&!this.playing){this.playing=true;this.next=this.ctx.currentTime+.05;this.tick()}else if(!on){this.playing=false;clearTimeout(this.tm)}}
+  tick(){if(!this.playing)return;const c=this.ctx,sx=60/CONFIG.BPM/4;if(this.next<c.currentTime-.3)this.next=c.currentTime+.05;
+    while(this.next<c.currentTime+.12){this.note(this.step++,this.next,sx);this.next+=sx}this.tm=setTimeout(()=>this.tick(),25)}
+  note(i,t,sx){const s=i%16,bar=(i>>4)%4,hz=n=>55*2**(n/12),root=[0,0,3,-2][bar]+(this.tense?1:0),m=this.music;
+    if(s%4===0)this.tone(150,t,.16,'sine',.9,m,42);if(s%4===2)this.hiss(t,.04,.16,m,8000);if(this.tense&&s%2)this.hiss(t,.03,.12,m,6000);
+    if(s%4!==0)this.tone(hz(root),t,sx*.9,'sawtooth',.2,m);const arp=[0,7,12,15,19,15,12,7];if(s%2===0||bar===3)this.tone(hz(root+24+arp[(s>>1)%8]),t,.13,'square',.06,m)}
+  sfx(n){if(!this.ctx||this.ctx.state!=='running'||!this.s.sound)return;const t=this.ctx.currentTime,f=this.fx,T=(...a)=>this.tone(...a);
+    ({bolt:()=>T(900,t,.09,'square',.12,f,260),good:()=>{T(660,t,.1,'triangle',.4,f);T(990,t+.07,.16,'triangle',.4,f)},atp:()=>[880,1175,1568].forEach((x,i)=>T(x,t+i*.05,.14,'sine',.35,f)),
+      bad:()=>{T(170,t,.22,'sawtooth',.3,f,90)},hurt:()=>{this.hiss(t,.2,.5,f,500);T(320,t,.25,'square',.25,f,80)},latch:()=>{T(420,t,.06,'square',.2,f);T(630,t+.06,.08,'square',.2,f)},
+      dash:()=>this.hiss(t,.28,.35,f,1500),pop:()=>T(300,t,.1,'triangle',.4,f,90),
+      android:()=>[1240,1660,1240].forEach((x,i)=>T(x,t+i*.055,.05,'square',.09,f)),
+      clear:()=>[523,659,784,1047,1319].forEach((x,i)=>T(x,t+i*.11,.3,'triangle',.4,f))}[n]||(()=>{}))()}}
+
+/* ==================== Narrator: CORA, the android guide ==================== */
+class Narrator{constructor(set,audio){this.s=set;this.a=audio;this.q=[];this.cap='';this.capUntil=0;this.tok=0;this.busy=false;this.syn=typeof speechSynthesis!=='undefined'?speechSynthesis:null;
+    this.refresh();if(this.syn&&this.syn.addEventListener)this.syn.addEventListener('voiceschanged',()=>{this.refresh();if(this.onvoices)this.onvoices()})}
+  refresh(){this.voices=this.syn?this.syn.getVoices():[];this.pick=pickVoice([...this.voices],this.s[this.key],LANG)}
+  get key(){return LANG==='es'?'voiceURI_es':'voiceURI'}
+  status(){if(!this.pick.voice)return tr('No speech voice was found on this computer. CORA will use captions only.');
+    return tf(this.pick.exact?'Using {0}.':'No US female voice was found on this computer. Using {0}. To add one in Windows, open Settings, Time and language, Speech.',this.pick.voice.name)}
+  /* mode: 'now' interrupts, 'queue' waits its turn, 'idle' is skipped if CORA is talking */
+  say(text,mode='now'){if(mode==='idle'&&this.busy)return;if(mode==='now')this.stop();
+    const parts=text.match(/[^.!?]+[.!?]*/g)||[text];parts.forEach((p,i)=>this.q.push({t:p.trim(),first:i===0}));if(!this.busy)this.next()}
+  stop(){this.tok++;this.q=[];this.busy=false;clearTimeout(this.tm);clearTimeout(this.tm2);if(this.syn)this.syn.cancel();this.a.duck(false)}
+  clear(){this.stop();this.cap='';this.show()}
+  show(){document.querySelectorAll('.cap').forEach(e=>e.textContent=this.cap)}
+  next(){const it=this.q.shift();if(!it){this.busy=false;this.a.duck(false);const t=this.tok;this.tm2=setTimeout(()=>{if(t===this.tok&&!this.busy){this.cap='';this.show()}},2500);return}
+    this.busy=true;const tok=++this.tok,words=it.t.split(/\s+/).length,est=Math.max(1.6,words*.36)*1000;this.cap=it.t;this.show();if(it.first)this.a.sfx('android');
+    const done=()=>{if(tok!==this.tok)return;clearTimeout(this.tm);this.next()};
+    if(!this.s.voice||!this.syn||!this.pick.voice){this.tm=setTimeout(done,est);return}
+    this.a.duck(true);
+    this.tm=setTimeout(()=>{if(tok!==this.tok)return;const u=this.u=new SpeechSynthesisUtterance(sayable(it.t));u.voice=this.pick.voice;u.lang=this.pick.voice.lang;
+      u.pitch=this.pick.exact?.85:1.3;u.rate=this.s.rate;u.volume=this.s.voiceVol;u.onend=done;u.onerror=()=>{if(tok===this.tok){clearTimeout(this.tm);this.tm=setTimeout(done,est)}};
+      this.syn.speak(u);this.tm=setTimeout(done,est*2/this.s.rate+4000)},it.first?190:30)}}
+
+/* ==================== ParticleSystem ==================== */
+class ParticleSystem{constructor(){this.p=[]}
+  burst(x,y,c,n=14,s=180){for(let i=0;i<n&&this.p.length<400;i++){const a=rand(0,TAU),v=rand(.2,1)*s;this.p.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:1,c,r:rand(1.5,4)})}}
+  text(x,y,t,c){this.p.push({x,y,vx:0,vy:-38,l:1.6,c,t:tr(t)})}
+  update(dt){for(const p of this.p){p.x+=p.vx*dt;p.y+=p.vy*dt;p.l-=dt*(p.t?1:1.7)}this.p=this.p.filter(p=>p.l>0)}
+  draw(c){for(const p of this.p){c.globalAlpha=clamp(p.l,0,1);c.fillStyle=p.c;if(p.t){c.font='bold 17px '+FONT;c.textAlign='center';c.fillText(p.t,p.x,p.y)}else c.fillRect(p.x-p.r/2,p.y-p.r/2,p.r,p.r)}c.globalAlpha=1}}
+
+/* ==================== Entities ==================== */
+class Entity{constructor(x,y,r){Object.assign(this,{x,y,r,vx:0,vy:0,dead:false})}
+  move(dt){this.x+=this.vx*dt;this.y+=this.vy*dt}}
+class Player extends Entity{constructor(g){super(200,370,16);this.g=g;this.hp=100;this.en=100;this.a=0;this.cool=0;this.dash=0;this.inv=0;this.trail=[]}
+  update(dt){const g=this.g,i=g.input,ax=i.axis();if(ax.x||ax.y)this.head=Math.atan2(ax.y,ax.x);
+    this.vx+=ax.x*1300*dt;this.vy+=ax.y*1300*dt;const d=Math.exp(-3.4*dt);this.vx*=d;this.vy*=d;
+    if(i.dash&&this.dash<=0&&this.en>=30){const a=ax.x||ax.y?this.head:this.a;this.en-=30;this.dash=.35;this.inv=Math.max(this.inv,.45);this.vx=Math.cos(a)*820;this.vy=Math.sin(a)*820;g.audio.sfx('dash')}
+    i.dash=false;this.dash-=dt;this.inv-=dt;this.cool-=dt;this.en=Math.min(100,this.en+g.diff.regen*dt);
+    this.px=this.x;this.py=this.y;this.move(dt);const P=CONFIG.PLAY;this.x=clamp(this.x,P.x+18,P.x+P.w-18);this.y=clamp(this.y,P.y+18,P.y+P.h-18);
+    if(g.time-i.mouse.t<2.5||i.mouse.down)this.a=Math.atan2(i.mouse.y-this.y,i.mouse.x-this.x);
+    else{let a=this.head??0,best=.5;for(const s of g.stage.phase.shootables().concat(g.stage.enemies)){const b=Math.atan2(s.y-this.y,s.x-this.x),df=Math.abs(Math.atan2(Math.sin(b-(this.head??0)),Math.cos(b-(this.head??0))));if(df<best){best=df;a=b}}this.a=a}
+    if(i.fire&&this.cool<=0){this.cool=.2;g.stage.bolts.push(new Projectile(this.x+Math.cos(this.a)*20,this.y+Math.sin(this.a)*20,this.a));g.audio.sfx('bolt')}}
+  hurt(n){const g=this.g;if(this.inv>0)return false;this.hp-=n*g.diff.dmg;this.inv=1.1;g.audio.sfx('hurt');g.shake=.3;g.fx.burst(this.x,this.y,'#ff5a5a',18);g.combo=1;return true}
+  draw(c){if(this.inv>0&&this.dash<=0&&Math.floor(this.inv*6)%2)c.globalAlpha=.45;glow(c,this.x,this.y,46,this.dash>0?'#ffd23f':'#3ff0e0',.55);
+    c.save();c.translate(this.x,this.y);c.rotate(this.a);c.fillStyle='#0b1c33';c.strokeStyle=this.dash>0?'#ffd23f':'#3ff0e0';c.lineWidth=2.5;c.beginPath();c.moveTo(20,0);c.quadraticCurveTo(4,-15,-14,-12);c.lineTo(-7,0);c.lineTo(-14,12);c.quadraticCurveTo(4,15,20,0);c.fill();c.stroke();c.fillStyle='#ff6fb5';c.beginPath();c.arc(3,0,4,0,TAU);c.fill();c.restore();c.globalAlpha=1}}
+class Projectile extends Entity{constructor(x,y,a){super(x,y,5);this.vx=Math.cos(a)*720;this.vy=Math.sin(a)*720;this.a=a;this.l=1.4}
+  update(dt){this.move(dt);this.l-=dt;const P=CONFIG.PLAY;if(this.l<0||this.x<P.x||this.x>P.x+P.w||this.y<P.y||this.y>P.y+P.h)this.dead=true}
+  draw(c){glow(c,this.x,this.y,18,'#3ff0e0',.7);c.strokeStyle='#eafffd';c.lineWidth=3;c.beginPath();c.moveTo(this.x,this.y);c.lineTo(this.x-Math.cos(this.a)*13,this.y-Math.sin(this.a)*13);c.stroke()}}
+class Enemy extends Entity{constructor(g){const P=CONFIG.PLAY,s=Math.floor(rand(0,4)),x=s===0?P.x:s===1?P.x+P.w:rand(P.x,P.x+P.w),y=s===2?P.y:s===3?P.y+P.h:rand(P.y,P.y+P.h);super(x,y,15);this.g=g;this.t=rand(0,9);const a=Math.atan2(g.player.y-y,g.player.x-x)+rand(-.6,.6),v=rand(70,115)*g.diff.haz;this.vx=Math.cos(a)*v;this.vy=Math.sin(a)*v;this.life=14}
+  update(dt){this.t+=dt;this.life-=dt;const p=this.g.player,a=Math.atan2(p.y-this.y,p.x-this.x),h=26*this.g.diff.haz;this.vx+=Math.cos(a)*h*dt;this.vy+=Math.sin(a)*h*dt;this.move(dt);const P=CONFIG.PLAY;if(this.life<0||this.x<P.x-30||this.x>P.x+P.w+30||this.y<P.y-30||this.y>P.y+P.h+30)this.dead=true}
+  draw(c){mol(c,'ros',this.x,this.y,this.r,{rot:this.t*2})}}
+class Collectible extends Entity{constructor(kind,x,y,o={}){super(x,y,o.r||17);this.kind=kind;this.t=rand(0,6);this.hx=x;this.hy=y;Object.assign(this,o)}
+  update(dt){this.t+=dt;this.move(dt);this.vx*=.95;this.vy*=.95;const P=CONFIG.PLAY;this.x=clamp(this.x,P.x+30,P.x+P.w-30);this.y=clamp(this.y,P.y+30,P.y+P.h-36)}
+  draw(c){mol(c,this.kind,this.x,this.y+Math.sin(this.t*2)*3,this.r,this)}}
+
+/* ==================== Phases ==================== */
+class Phase{constructor(st,i){this.st=st;this.g=st.g;this.i=i;this.step=0;this.items=[];this.tow=[];this.max=1;this.done=false}
+  get info(){return BIO.stage1.phases[this.i]}
+  setStep(n,quiet){if(this.step===n&&n)return;this.step=n;this.g.idle=0;if(!quiet)this.g.cora.say(this.info.steps[n].say)}
+  good(x,y,txt,sfx='good'){this.st.good(x,y,txt,sfx)}
+  bad(key){this.st.bad(BIO.wrong[key])}
+  add(kind,x,y,o){const m=new Collectible(kind,x,y,o);this.items.push(m);return m}
+  pop(kind,x,y,o){const a=rand(0,TAU);const m=this.add(kind,x,y,o);m.vx=Math.cos(a)*150;m.vy=Math.sin(a)*150;m.age=0;return m}
+  has(k){return this.items.some(m=>m.kind===k)}
+  shootables(){return this.items.filter(m=>m.shoot)}
+  hit(){} blocks(){} canTow(){return false}
+  /* touch pickups, tow chain */
+  base(dt){const p=this.g.player;for(const m of this.items){m.update(dt);
+      if(m.pick&&dist(m,p)<90){m.x+=(p.x-m.x)*6*dt;m.y+=(p.y-m.y)*6*dt}
+      if(m.pick&&dist(m,p)<m.r+p.r+4){m.dead=true;this.st.ledger[m.kind]=(this.st.ledger[m.kind]||0)+1;this.good(m.x,m.y,'+1 '+BIO.mol[m.kind].label,m.kind==='atp'?'atp':'good');this.picked(m)}
+      else if(m.tow&&!m.held&&!(m.cd>0)&&this.tow.length<this.max&&this.canTow(m)&&dist(m,p)<m.r+p.r+6){m.held=true;this.tow.push(m);this.g.audio.sfx('latch');this.g.idle=0;this.towed(m)}
+      if(m.cd>0)m.cd-=dt}
+    let lead=p;for(const m of this.tow){const d=dist(m,lead),want=lead===p?40:36;if(d>want){const k=(d-want)/d*Math.min(1,14*dt);m.x+=(lead.x-m.x)*k;m.y+=(lead.y-m.y)*k}m.vx=m.vy=0;lead=m}
+    this.tow=this.tow.filter(m=>!m.dead);this.items=this.items.filter(m=>!m.dead)}
+  picked(){} towed(){}
+  drop(){for(const m of this.tow){m.held=false;m.cd=.8}this.tow=[]}
+  near(list){const p=this.g.player;return list.filter(Boolean).sort((a,b)=>dist(a,p)-dist(b,p))[0]||null}
+  drawItems(c){const p=this.g.player;let lead=p;for(const m of this.tow){c.strokeStyle='rgba(63,240,224,.6)';c.lineWidth=2;c.setLineDash([5,5]);c.beginPath();c.moveTo(lead.x,lead.y);c.lineTo(m.x,m.y);c.stroke();c.setLineDash([]);lead=m}for(const m of this.items)m.draw(c)}}
+
+class GlycolysisPhase extends Phase{
+  constructor(s,i){super(s,i);this.add('glucose',600,360,{r:44,shoot:true,need:2,c:6});this.add('o2',850,220,{r:20,shoot:true,decoy:true})}
+  hit(m){if(m.decoy){this.bad('o2gly');return}m.need--;this.g.fx.burst(m.x,m.y,BIO.mol[m.kind].c);const L=this.st.ledger;
+    if(m.kind==='glucose'){L.atp--;this.good(m.x,m.y-50,'−1 ATP: primed');if(!m.need){m.dead=true;for(const s of[-1,1]){const g=this.add('g3p',m.x,m.y,{r:30,shoot:true,need:2,c:3});g.vy=s*330;g.vx=60}this.setStep(1)}}
+    else{this.pop('atp',m.x,m.y,{pick:true});if(m.need)this.pop('nadh',m.x,m.y,{pick:true});this.good(m.x,m.y-40,m.need?'Oxidized: NADH':'Pyruvate!');
+      if(!m.need){m.kind='pyruvate';m.shoot=false}if(this.items.filter(x=>x.kind==='pyruvate').length===2&&!this.shootables().some(x=>!x.decoy))this.setStep(2)}}
+  update(dt){this.base(dt);if(this.step===2&&!this.items.some(m=>m.pick))this.done=true}
+  target(){return this.near(this.items.filter(m=>m.shoot&&!m.decoy))||this.near(this.items.filter(m=>m.pick))}
+  back(c){lab(c,'CYTOSOL',60,140,'#6f86bd')}
+  draw(c){this.drawItems(c)}}
+
+class ConversionPhase extends Phase{
+  constructor(s,i){super(s,i);this.walls=[{x:430,gap:230,h:52,n:'Outer membrane',g:'Pore'},{x:640,gap:490,h:50,n:'Inner membrane',g:'Pyruvate carrier'}];this.pdh={x:880,y:300,r:46};this.made=0;this.add('pyruvate',130,250,{tow:true,c:3,r:24});this.add('pyruvate',150,520,{tow:true,c:3,r:24})}
+  canTow(){return!this.items.some(m=>m.pick||m.waste)}
+  towed(){this.setStep(1)}
+  blocks(p){for(const w of this.walls){const half=18+p.r;if(Math.abs(p.x-w.x)<half||(p.px-w.x)*(p.x-w.x)<0){if(Math.abs(p.y-w.gap)<w.h-10&&Math.abs((p.py??p.y)-w.gap)<w.h)continue;
+      if(Math.abs(p.px-w.x)<half){p.y=clamp(p.y,w.gap-w.h+11,w.gap+w.h-11);p.vy=0}else{p.x=w.x+(p.px<w.x?-half:half);p.vx=0}}}}
+  hit(m){if(m.waste){m.dead=true;this.st.ledger.co2++;this.g.fx.burst(m.x,m.y,'#b9c4d8',20);this.good(m.x,m.y,'CO₂ cleared','pop')}}
+  update(dt){this.base(dt);const t=this.tow[0];if(t&&this.g.player.x>660&&(dist(t,this.pdh)<this.pdh.r+34||dist(this.g.player,this.pdh)<this.pdh.r+26)){t.dead=true;this.tow=[];this.made++;this.good(this.pdh.x,this.pdh.y-60,'Acetyl-CoA (2 C)');this.g.fx.burst(this.pdh.x,this.pdh.y,'#c99bff',26);
+      this.pop('nadh',830,390,{pick:true});this.pop('co2',930,400,{shoot:true,waste:true,r:19,c:1});this.add('acetyl',960,160+this.made*52,{r:20,c:2});this.setStep(2)}
+    if(this.step===2&&!this.items.some(m=>(m.pick||m.waste)&&!m.dead)){if(this.made===2)this.done=true;else this.setStep(0),this.step=0,this.g.cora.say(tr('One more. Go back for the second pyruvate.'))}}
+  /* route waypoints through the two gaps */
+  route(t){const p=this.g.player,[a,b]=this.walls,z=x=>x<a.x?0:x<b.x?1:2,zp=z(p.x),zt=z(t.x);if(zp===zt)return t;const dir=zt>zp?1:-1,w=dir>0?this.walls[zp]:this.walls[zp-1];
+    if(Math.abs(p.y-w.gap)>26)return{x:w.x-dir*70,y:w.gap,via:1};return{x:w.x+dir*70,y:w.gap,via:1}}
+  target(){const f=this.near(this.items.filter(m=>m.pick||m.waste));if(f)return f.waste?f:this.route(f);if(this.tow[0])return this.route(this.pdh);const n=this.near(this.items.filter(m=>m.tow));return n&&this.route(n)}
+  back(c){const P=CONFIG.PLAY;c.fillStyle='rgba(255,159,69,.07)';c.fillRect(640,P.y,400,P.h);lab(c,'CYTOSOL',60,140,'#6f86bd');lab(c,'INTERMEMBRANE',462,140,'#6f86bd');lab(c,'MATRIX',690,140,'#6f86bd');
+    for(const w of this.walls){bilayer(c,w.x,P.y,w.x,w.gap-w.h);bilayer(c,w.x,w.gap+w.h,w.x,P.y+P.h);c.fillStyle='#3ff0e0';c.fillRect(w.x-24,w.gap-w.h-7,48,7);c.fillRect(w.x-24,w.gap+w.h,48,7);lab(c,w.g,w.x,w.gap+w.h+28,'#d6fffb','center')}
+    enzyme(c,this.pdh.x,this.pdh.y,this.pdh.r,tr('Pyruvate DH'),!!this.tow[0])}
+  draw(c){this.drawItems(c)}}
+
+class CyclePhase extends Phase{
+  constructor(s,i){super(s,i);this.cx=530;this.cy=362;this.R=165;this.turn=0;this.at=-1;this.pos=0;this.add('acetyl',100,250,{tow:true,c:2,r:24});this.add('acetyl',100,480,{tow:true,c:2,r:24});this.oaa={...this.pt(0),r:34};
+    this.st5=BIO.cycle.map((e,k)=>({...e,k,station:true,r:30,...this.pt(k+1,this.R+48)}))}
+  pt(n,R=this.R){const a=-Math.PI/2+n/6*TAU;return{x:this.cx+Math.cos(a)*R*1.32,y:this.cy+Math.sin(a)*R}}
+  canTow(){return this.at<0&&this.step===0}
+  shootables(){return super.shootables().concat(this.at>=0?this.st5:[])}
+  hit(m){if(m.waste){m.dead=true;this.st.ledger.co2++;this.g.fx.burst(m.x,m.y,'#b9c4d8',20);return this.good(m.x,m.y,'CO₂ cleared','pop')}
+    if(!m.station)return;if(m.k!==this.at){return this.bad('order')}if(this.pos<this.at+.92)return;
+    const e=BIO.cycle[this.at];this.g.fx.burst(m.x,m.y,'#c99bff',22);this.good(m.x,m.y-46,e.gives.map(k=>BIO.mol[k].label).join(' + '));
+    const inx=m.x+(this.cx-m.x)*.45,iny=m.y+(this.cy-m.y)*.45;for(const k of e.gives)k==='co2'?this.pop(k,inx,iny,{shoot:true,waste:true,r:19,c:1}):this.pop(k,inx,iny,{pick:true});
+    this.at++;if(this.at===5)this.turn++}
+  update(dt){this.base(dt);const t=this.tow[0];if(t&&dist(t,this.oaa)<62){t.dead=true;this.tow=[];this.at=0;this.pos=0;this.good(this.oaa.x,this.oaa.y-44,'2 C + 4 C = citrate (6 C)');this.setStep(1)}
+    if(this.at>=0){this.pos=Math.min(this.at+1,this.pos+dt*1.25);if(this.at===5&&this.pos>=6){this.at=-1;this.setStep(2)}}
+    if(this.step===2&&!this.items.some(m=>m.pick||m.waste)){if(this.turn===2)this.done=true;else{this.step=0;this.g.idle=0;this.g.cora.say(tr('Start turn 2. Tow the second acetyl-CoA to oxaloacetate.'))}}}
+  target(){if(this.at>=0&&this.at<5)return this.st5[this.at];const f=this.near(this.items.filter(m=>m.pick||m.waste));if(f)return f;if(this.tow[0])return this.oaa;return this.near(this.items.filter(m=>m.tow))}
+  back(c){c.fillStyle='rgba(255,159,69,.06)';const P=CONFIG.PLAY;c.fillRect(P.x,P.y,P.w,P.h);lab(c,'MATRIX',60,140,'#6f86bd');label(c,tf('Turn {0} of 2',Math.min(2,this.turn+1)),this.cx,this.cy+6,'#e6f1ff','center',22);
+    c.strokeStyle='rgba(201,155,255,.55)';c.lineWidth=5;c.beginPath();c.ellipse(this.cx,this.cy,this.R*1.32,this.R,0,0,TAU);c.stroke();
+    enzyme(c,this.oaa.x,this.oaa.y,30,'',this.at<0&&!!this.tow[0]);if(this.at<0)carbons(c,this.oaa.x,this.oaa.y,4);lab(c,'Oxaloacetate (4 C)',this.oaa.x,this.oaa.y-42,'#e6f1ff','center');
+    for(const s of this.st5)enzyme(c,s.x,s.y,s.r,BIO.cycle[s.k].enz,s.k===this.at&&this.g.guided())}
+  draw(c){if(this.at>=0){const q=this.pt(this.pos),e=BIO.cycle[Math.min(4,this.at)],nm=this.at<5?e.from:tr('Oxaloacetate'),n=this.at<5?e.c:4;glow(c,q.x,q.y,50,'#c99bff',.7);c.fillStyle='#251a45';c.strokeStyle='#e0c8ff';c.lineWidth=3;c.beginPath();c.arc(q.x,q.y,22,0,TAU);c.fill();c.stroke();carbons(c,q.x,q.y,n);
+      const ix=q.x+(this.cx-q.x)*.42,iy=q.y+(this.cy-q.y)*.42;label(c,nm+' ('+n+' C)',ix,iy+5,'#f0e4ff','center')}this.drawItems(c)}}
+
+class TransportPhase extends Phase{
+  constructor(s,i){super(s,i);this.max=4;this.my=345;this.cp=[{n:'I',x:130},{n:'II',x:290},{n:'III',x:450},{n:'IV',x:620}].map(o=>({...o,y:this.my,r:40}));this.syn={x:880,y:this.my};this.del=0;this.o2=0;this.made=0;this.spin=0;this.elec=[];this.water=0;this.cd=0;
+    for(let k=0;k<10;k++)this.add('nadh',90+k%5*105,500+(k>4?72:0),{tow:true,r:18});for(let k=0;k<2;k++)this.add('fadh2',640+k*80,575,{tow:true,r:18});for(let k=0;k<6;k++)this.add('o2',780+k%3*85,500+(k>2?72:0),{tow:true,r:18});this.stood='';this.hs=[]}
+  canTow(){return this.step===0}
+  blocks(p){if(this.step===0&&p.y<this.my+58){p.y=this.my+58;p.vy=Math.max(0,p.vy)}if(this.step===1&&p.y>this.my-46){p.y=this.my-46;p.vy=Math.min(0,p.vy)}}
+  shootables(){return[]}
+  proton(x){this.hs.push({x:x+rand(-14,14),y:this.my,tx:clamp(x+rand(-90,90),60,1000),ty:rand(140,290),t:rand(0,6)})}
+  update(dt){this.base(dt);const p=this.g.player;this.cd-=dt;this.spin*=Math.exp(-.8*dt);
+    for(const e of this.elec){e.x+=dt*330;if(e.pump[0]&&e.x>=e.pump[0]){this.proton(e.pump.shift())}if(e.x>=620)e.dead=true}this.elec=this.elec.filter(e=>!e.dead);
+    for(const h of this.hs){h.t+=dt;if(!h.in){h.x+=(h.tx-h.x)*2*dt;h.y+=(h.ty-h.y)*2*dt}}
+    if(this.step===0){this.dwell=p.y<this.my+118&&Math.hypot(p.vx,p.vy)<130?(this.dwell||0)+dt:0;const at=this.cp.find(k=>Math.abs(p.x-k.x)<62&&p.y<this.my+118),kinds=this.tow.map(m=>m.kind);
+      if(at&&this.tow.length&&this.cd<=0){const n=at.n,want=n==='I'?'nadh':n==='II'?'fadh2':n==='IV'?'o2':null,m=this.tow.find(x=>x.kind===want);
+        if(m){if(want==='o2'){if(this.o2*2<=this.del){this.use(m);this.o2++;this.water+=2;this.st.ledger.o2++;this.good(at.x,at.y+70,'O₂ → water')}else this.warn(n,'o2full')}
+          else if(this.del<2*(this.o2+1)){this.use(m);this.del++;this.st.ledger[want]--;this.elec.push({x:at.x,pump:n==='I'?[130,450,620]:[450,620]});this.good(at.x,at.y+70,want==='nadh'?'NADH oxidized to NAD⁺':'FADH₂ oxidized to FAD')}
+          else this.warn(n,'stall',true)}
+        else if(n==='I'&&kinds.every(k=>k==='fadh2'))this.warn(n,'fadI');else if(n==='II'&&kinds.every(k=>k==='nadh'))this.warn(n,'nadII');else if(n!=='IV'&&kinds.every(k=>k==='o2'))this.warn(n,'o2place')}
+      if(!at)this.stood='';
+      if(this.del===12&&this.o2===6&&!this.elec.length){this.tow=[];this.hs=this.hs.slice(0,17);while(this.hs.length<17)this.proton(rand(150,700));p.y=250;p.x=620;p.vx=p.vy=0;p.inv=2;this.g.fx.burst(p.x,p.y,'#3ff0e0',30);this.setStep(1)}}
+    else{let held=this.hs.filter(h=>h.in);for(const h of this.hs){if(!h.in&&held.length<6&&dist(h,p)<62){h.in=true;held.push(h);this.g.audio.sfx('latch');this.g.idle=0}
+        if(h.in){const k=held.indexOf(h),a=k/6*TAU+h.t;h.x+=(p.x+Math.cos(a)*32-h.x)*9*dt;h.y+=(p.y+Math.sin(a)*32-h.y)*9*dt;if(Math.abs(h.x-this.syn.x)<64&&h.y>this.my-120){h.dead=true;this.made+=2;this.spin=12;this.st.ledger.atp+=2;this.good(this.syn.x,this.my+130,'+2 ATP','atp')}}}
+      this.hs=this.hs.filter(h=>!h.dead);if(this.made===34)this.done=true}
+    this.rot=(this.rot||0)+this.spin*dt}
+  use(m){m.dead=true;this.tow=this.tow.filter(x=>x!==m);this.cd=.22}
+  warn(n,k,soft){if(this.stood===n+k||this.dwell<.45)return;this.stood=n+k;if(soft){this.g.idle=0;this.g.cora.say(BIO.wrong[k]);this.g.fx.text(this.g.player.x,this.g.player.y-40,'Needs O₂','#ffd23f')}else this.bad(k)}
+  target(){if(this.step===1){const held=this.hs.filter(h=>h.in).length,free=this.hs.filter(h=>!h.in);if(held>=6||(held&&!free.length))return{x:this.syn.x,y:this.my-70};return this.near(free)}
+    const needO=this.del>=2*(this.o2+1)||this.del===12,k=needO?['o2']:['nadh','fadh2'],h=this.tow.find(m=>k.includes(m.kind));if(h){const c=this.cp[h.kind==='nadh'?0:h.kind==='fadh2'?1:3];return{x:c.x,y:this.my+80}}
+    if(this.tow.length===4)return{x:560,y:600,full:1};return this.near(this.items.filter(m=>!m.held&&k.includes(m.kind)))}
+  back(c){const P=CONFIG.PLAY,y=this.my;c.fillStyle='rgba(79,216,255,.06)';c.fillRect(P.x,P.y,P.w,y-P.y);c.fillStyle='rgba(255,159,69,.06)';c.fillRect(P.x,y,P.w,P.y+P.h-y);lab(c,'INTERMEMBRANE SPACE',40,132,'#6f86bd');lab(c,'MATRIX',40,628,'#6f86bd');bilayer(c,P.x,y,P.x+P.w,y);
+    for(const k of this.cp){const col={I:'#ffd23f',II:'#ff6fb5',III:'#c99bff',IV:'#8fe3ff'}[k.n];glow(c,k.x,y,80,col,.3);c.fillStyle='#111d40';c.strokeStyle=col;c.lineWidth=3;c.beginPath();c.roundRect(k.x-38,k.n==='II'?y-16:y-42,76,k.n==='II'?60:84,16);c.fill();c.stroke();label(c,k.n,k.x,y+10,col,'center',26);
+      const inp={I:'NADH',II:'FADH₂',IV:'O₂'}[k.n];if(inp&&this.step===0)label(c,'▲ '+inp,k.x,y+68,col,'center')}
+    const s=this.syn;glow(c,s.x,y+50,100,'#7dff9a',.3);c.fillStyle='#10321f';c.strokeStyle='#7dff9a';c.lineWidth=3;c.beginPath();c.roundRect(s.x-30,y-38,60,76,10);c.fill();c.stroke();c.fillRect(s.x-6,y+38,12,26);c.save();c.translate(s.x,y+92);for(let k=0;k<6;k++){const a=(this.rot||0)+k/6*TAU;c.beginPath();c.ellipse(Math.cos(a)*24,Math.sin(a)*12,14,20,0,0,TAU);c.fillStyle=k%2?'#1d6b3b':'#2f9a57';c.fill();c.stroke()}c.restore();lab(c,'ATP synthase',s.x+52,y+66,'#7dff9a');
+    if(this.step===1){label(c,'▼ H⁺',s.x,y-52,'#fff','center');lab(c,'Each H⁺ shown stands for a group of ions.',40,600,'#c6d2ea')}
+    if(this.del>=2*(this.o2+1)&&this.step===0)lab(c,'STALLED: needs O₂',620,y-56,'#ffd23f','center',17)}
+  draw(c){for(const e of this.elec){glow(c,e.x,this.my,26,'#ffd23f',1);label(c,'e⁻',e.x,this.my-4,'#fff','center')}for(const h of this.hs)mol(c,'h',h.x,h.y,11,{});this.drawItems(c)}}
+
+/* ==================== Stages ==================== */
+class RespirationStage{constructor(g,phase=0){this.g=g;this.n=1;this.start(phase)}
+  start(i){this.pi=i;this.ledger={...BIO.entry[i]};this.phase=new[GlycolysisPhase,ConversionPhase,CyclePhase,TransportPhase][i](this,i);this.enemies=[];this.bolts=[];this.power=null;this.spawn=5;this.pwr=22;this.time=this.phase.info.time;const p=this.g.player;Object.assign(p,{x:i===3?500:i===1?270:200,y:i===3?450:370,vx:0,vy:0,inv:1.5,head:0});this.g.idle=0}
+  begin(){this.g.cora.say(this.phase.info.steps[0].say)}
+  repeat(){this.g.cora.say(this.phase.info.steps[this.phase.step].say)}
+  good(x,y,t,s){const g=this.g;g.score+=points(g.combo,g.diff.mult);g.combo=Math.min(8,g.combo+1);g.comboT=7;g.idle=0;g.right++;g.fx.text(clamp(x,120,940),clamp(y,130,620),t,'#d8ffe2');g.audio.sfx(s)}
+  bad(t){const g=this.g;g.wrong++;g.combo=1;g.player.hp-=5*g.diff.dmg;g.fx.text(clamp(g.player.x,240,800),clamp(g.player.y-40,130,620),t,'#ffd0d0');g.audio.sfx('bad');g.cora.say(t)}
+  update(dt){const g=this.g,p=g.player,ph=this.phase;p.update(dt);ph.blocks(p);this.spawn-=dt*g.diff.spawn;if(this.spawn<0&&this.enemies.length<9){this.spawn=rand(2,3.4);this.enemies.push(new Enemy(g))}
+    this.pwr-=dt;if(this.pwr<0&&!this.power){this.power=new Collectible('perox',rand(120,900),ph.i===3?(ph.step?200:460):rand(180,560),{r:20});this.pwr=26}
+    if(this.power){this.power.update(dt);if(dist(this.power,p)<40){this.enemies.forEach(e=>g.fx.burst(e.x,e.y,'#3ff0e0'));this.enemies=[];this.power=null;g.audio.sfx('clear');g.fx.text(p.x,p.y-36,'Free radicals neutralized','#3ff0e0')}}
+    for(const b of this.bolts){b.update(dt);for(const e of this.enemies)if(!b.dead&&!e.dead&&dist(b,e)<e.r+9){b.dead=e.dead=true;g.score+=points(1,g.diff.mult,25);g.fx.burst(e.x,e.y,'#ff5a5a');g.audio.sfx('pop')}
+      if(!b.dead)for(const s of ph.shootables())if(!s.dead&&dist(b,s)<s.r+8){b.dead=true;ph.hit(s);break}}
+    for(const e of this.enemies){e.update(dt);if(!e.dead&&dist(e,p)<e.r+p.r-3){if(p.dash>0){e.dead=true;g.fx.burst(e.x,e.y,'#ffd23f')}else if(p.hurt(14)){e.dead=true;ph.drop();g.cora.say(tf('Free radical hit. Integrity {0} percent.',Math.max(0,Math.ceil(p.hp))),'idle')}}}
+    this.bolts=this.bolts.filter(b=>!b.dead);this.enemies=this.enemies.filter(e=>!e.dead);ph.update(dt);
+    if(ph.done)return g.phaseDone();
+    if(g.diff.timer){this.time-=dt;if(this.time<=0)return g.phaseFail('Time is up.')}
+    if(p.hp<=0)g.phaseFail('Cellular integrity lost.')}
+  draw(c){const P=CONFIG.PLAY,g=this.g;c.save();c.beginPath();c.rect(P.x,P.y,P.w,P.h);c.clip();this.phase.back(c);this.phase.draw(c);if(this.power)this.power.draw(c);this.enemies.forEach(e=>e.draw(c));this.bolts.forEach(b=>b.draw(c));
+    if(g.guided()&&g.state==='play'){const t=this.phase.target(),p=g.player;if(t){const d=dist(t,p),a=Math.atan2(t.y-p.y,t.x-p.x),q=g.set.calm?0:Math.sin(g.time*5)*4;c.strokeStyle='#ffd23f';c.lineWidth=3;if(!t.via&&!t.full){c.beginPath();c.arc(t.x,t.y,(t.r||20)+12+q,0,TAU);c.stroke()}
+      if(d>90){c.save();c.translate(p.x+Math.cos(a)*54,p.y+Math.sin(a)*54);c.rotate(a);c.fillStyle='#ffd23f';c.beginPath();c.moveTo(16+q,0);c.lineTo(-4,-10);c.lineTo(-4,10);c.fill();c.restore()}}}
+    g.player.draw(c);g.fx.draw(c);c.restore()}}
+/* StageManager: stages 2-4 plug in here (see PLAN.md) */
+class StageManager{static list=[{n:1,name:'Cellular Respiration',cls:RespirationStage},{n:2,name:'Protein Synthesis'},{n:3,name:'Cell Cycle Regulation'},{n:4,name:'Mitosis'}];
+  static create(g,n,phase){return new(this.list[n-1].cls)(g,phase)}}
+
+/* ==================== Renderer helpers ==================== */
+const FONT='ui-monospace,Consolas,Menlo,"DejaVu Sans Mono",monospace',GLOW={};
+function glow(c,x,y,r,col,a=1){let s=GLOW[col];if(!s){s=GLOW[col]=document.createElement('canvas');s.width=s.height=128;const k=s.getContext('2d'),g=k.createRadialGradient(64,64,0,64,64,64);g.addColorStop(0,col);g.addColorStop(.35,col+'66');g.addColorStop(1,col+'00');k.fillStyle=g;k.fillRect(0,0,128,128)}const o=c.globalAlpha;c.globalAlpha=o*a;c.globalCompositeOperation='lighter';c.drawImage(s,x-r,y-r,r*2,r*2);c.globalCompositeOperation='source-over';c.globalAlpha=o}
+const lab=(c,t,...a)=>label(c,tr(t),...a);
+function label(c,t,x,y,col='#e6f1ff',al='left',sz=15){c.font='bold '+sz+'px '+FONT;c.textAlign=al;c.lineWidth=4;c.strokeStyle='rgba(7,11,25,.85)';c.lineJoin='round';c.strokeText(t,x,y);c.fillStyle=col;c.fillText(t,x,y)}
+function carbons(c,x,y,n){c.fillStyle='#fff';for(let i=0;i<n;i++){const a=i/n*TAU-Math.PI/2,r=n>1?10:0;c.beginPath();c.arc(x+Math.cos(a)*r,y+Math.sin(a)*r,3.4,0,TAU);c.fill()}}
+function mol(c,kind,x,y,r,o={}){const m=BIO.mol[kind];glow(c,x,y,r*2.3,m.c,.45);c.save();c.translate(x,y);if(o.rot)c.rotate(o.rot);c.fillStyle='#0c1533';c.strokeStyle=m.c;c.lineWidth=3;c.beginPath();
+  const poly=(n,rr,off=-Math.PI/2)=>{for(let i=0;i<n;i++){const a=off+i/n*TAU,q=Array.isArray(rr)?rr[i%rr.length]:rr;c.lineTo(Math.cos(a)*q,Math.sin(a)*q)}c.closePath()};
+  ({hex:()=>poly(6,r),tri:()=>poly(3,r*1.15),dia:()=>poly(4,r*1.1),sq:()=>c.roundRect(-r*.85,-r*.85,r*1.7,r*1.7,6),circ:()=>c.arc(0,0,r,0,TAU),star:()=>poly(10,[r*1.1,r*.62]),spike:()=>poly(16,[r*1.15,r*.6]),
+    two:()=>{c.arc(-r*.45,0,r*.62,0,TAU);c.moveTo(r*1.07,0);c.arc(r*.45,0,r*.62,0,TAU)},three:()=>{for(const q of[-1,0,1]){c.moveTo(q*r*.75+r*.5,0);c.arc(q*r*.75,0,r*.5,0,TAU)}}})[m.shape]();c.fill();c.stroke();c.restore();
+  if(o.c>1)carbons(c,x,y+(m.shape==='tri'?3:0),o.c);if(kind==='h')label(c,'H⁺',x,y+5,'#fff','center',14);else if(kind==='ros')label(c,'ROS',x,y-r-7,'#ffb3b3','center',14);else label(c,m.label,x,y+r+18,m.c,'center')}
+function enzyme(c,x,y,r,t,on){glow(c,x,y,r*2,'#c99bff',on?.9:.3);c.fillStyle='#1c1740';c.strokeStyle=on?'#ffd23f':'#a58be0';c.lineWidth=on?5:3;c.beginPath();c.arc(x,y,r,.5,TAU-.5);c.lineTo(x+r*.3,y);c.closePath();c.fill();c.stroke();if(t)label(c,t,x,y+r+20,'#e0d2ff','center')}
+function bilayer(c,x1,y1,x2,y2){const L=Math.hypot(x2-x1,y2-y1),dx=(x2-x1)/L,dy=(y2-y1)/L,n=Math.floor(L/13);c.strokeStyle='rgba(143,180,255,.45)';c.lineWidth=2;c.beginPath();for(let i=0;i<=n;i++){const x=x1+dx*i*13,y=y1+dy*i*13;for(const s of[-1,1]){c.moveTo(x-dy*s*13,y+dx*s*13);c.lineTo(x-dy*s*2,y+dx*s*2)}}c.stroke();c.fillStyle='#6fa0ff';c.beginPath();for(let i=0;i<=n;i++){const x=x1+dx*i*13,y=y1+dy*i*13;for(const s of[-1,1]){c.moveTo(x-dy*s*15+4.5,y+dx*s*15);c.arc(x-dy*s*15,y+dx*s*15,4.5,0,TAU)}}c.fill()}
+
+class Renderer{constructor(g){this.g=g;this.c=g.canvas.getContext('2d');this.fit();addEventListener('resize',()=>this.fit());this.bg=Array.from({length:26},()=>({x:rand(0,1280),y:rand(0,720),r:rand(10,60),v:rand(3,12),c:['#1b2d66','#2a1b5e','#123d58'][Math.floor(rand(0,3))]}));
+    const s=document.createElement('canvas');s.width=4;s.height=3;const k=s.getContext('2d');k.fillStyle='rgba(0,0,0,.2)';k.fillRect(0,0,4,1);this.scan=s}
+  fit(){const w=innerWidth,h=innerHeight,s=Math.min(w/1280,h/720),d=Math.min(2,devicePixelRatio||1),cv=this.g.canvas;cv.style.width=1280*s+'px';cv.style.height=720*s+'px';cv.width=Math.round(1280*s*d);cv.height=Math.round(720*s*d);this.k=s*d}
+  draw(){const g=this.g,c=this.c;c.setTransform(this.k,0,0,this.k,0,0);c.fillStyle='#070B19';c.fillRect(0,0,1280,720);
+    for(const b of this.bg){const x=(b.x+(g.set.calm?0:g.time*b.v))%1400-60;c.fillStyle=b.c;c.globalAlpha=.32;c.beginPath();c.arc(x,b.y,b.r,0,TAU);c.fill();c.globalAlpha=.5;c.strokeStyle='#3a55a8';c.lineWidth=1.5;c.stroke()}c.globalAlpha=1;
+    if(g.stage){c.save();if(g.shake>0&&g.set.shakeOn&&!g.set.calm)c.translate(rand(-5,5)*g.shake*3,rand(-5,5)*g.shake*3);g.stage.draw(c);c.restore();this.hud(c)}
+    if(g.set.crt){c.fillStyle=this.pat||(this.pat=c.createPattern(this.scan,'repeat'));c.setTransform(1,0,0,1,0,0);c.fillRect(0,0,g.canvas.width,g.canvas.height)}}
+  bar(c,x,t,v,col){lab(c,t,x,28,'#a3b4d6');c.fillStyle='#16224a';c.fillRect(x,38,190,14);c.fillStyle=col;c.fillRect(x,38,190*clamp(v/100,0,1),14);c.strokeStyle='#4a68b8';c.lineWidth=1;c.strokeRect(x,38,190,14);label(c,Math.max(0,Math.ceil(v))+'',x+190,28,'#e6f1ff','right')}
+  hud(c){const g=this.g,s=g.stage,p=g.player,P=CONFIG.PLAY,ph=s.phase;c.fillStyle='rgba(9,15,36,.94)';c.fillRect(0,0,1280,64);
+    lab(c,'SCORE',24,28,'#a3b4d6');label(c,String(g.score),24,54,'#fff','left',22);lab(c,'COMBO',160,28,'#a3b4d6');label(c,'×'+g.combo,160,54,'#ffd23f','left',22);
+    this.bar(c,250,'INTEGRITY',p.hp,p.hp<30?'#ff5a5a':'#3ff0e0');this.bar(c,470,'ATP ENERGY (DASH)',p.en,'#ffd23f');
+    label(c,tf('STAGE 1 · PHASE {0} OF 4',s.pi+1),700,28,'#a3b4d6');label(c,ph.info.name,700,54,'#fff','left',18);lab(c,g.diff.name,1256,28,'#ff6fb5','right');
+    label(c,g.diff.timer?tf('TIME {0}',Math.max(0,Math.ceil(s.time))):(g.set.voice?'':tr('VOICE OFF')+' ')+(g.set.sound?'':tr('SOUND OFF')),1256,54,g.diff.timer&&s.time<15?'#ff8a8a':'#ffd23f','right',g.diff.timer?18:14);
+    c.fillStyle='#14204a';c.fillRect(20,68,1240,30);label(c,tf('NOW: {0}',ph.info.steps[ph.step].goal),34,89,'#fff','left',17);lab(c,'H repeat · V voice · M sound · Esc pause',1246,88,'#a3b4d6','right',14);
+    c.strokeStyle='#2b3f78';c.lineWidth=2;c.strokeRect(P.x,P.y,P.w,P.h);
+    const x=1052;c.fillStyle='rgba(13,21,48,.95)';c.fillRect(x,104,208,536);lab(c,'ATP YIELD',x+12,130,'#7dff9a');label(c,(s.ledger.atp<0?'−':'')+Math.abs(s.ledger.atp),x+12,176,'#7dff9a','left',42);lab(c,'goal 36 net',x+196,176,'#a3b4d6','right',14);
+    [['nadh','NADH'],['fadh2','FADH₂'],['co2','CO₂ cleared'],['o2','O₂ used']].forEach(([k,t],i)=>{lab(c,t,x+12,208+i*24,k==='co2'||k==='o2'?'#c6d2ea':BIO.mol[k].c);label(c,''+s.ledger[k],x+196,208+i*24,'#fff','right')});
+    lab(c,'STEPS',x+12,322,'#a3b4d6');let y=346;ph.info.steps.forEach((t,i)=>{const on=i===ph.step,lines=wrap((i<ph.step?'✓ ':on?'▶ ':'○ ')+t.goal,21);if(on){c.fillStyle='#22336e';c.fillRect(x+4,y-17,200,lines.length*20+6)}lines.forEach(l=>{label(c,l,x+10,y,on?'#ffd23f':i<ph.step?'#7dff9a':'#a3b4d6','left',14);y+=20});y+=12});
+    if(ph.made!=null&&ph.cp)label(c,ph.step?tf('ATP made {0} of 34',ph.made):tf('Delivered {0} of 12',ph.del),x+10,y+6,'#fff','left',14);
+    c.fillStyle='rgba(9,15,36,.96)';c.fillRect(20,648,1240,62);c.strokeStyle='#ff6fb5';c.lineWidth=1.5;c.strokeRect(20,648,1240,62);const cap=g.cora.cap,talk=g.cora.busy;
+    c.save();c.translate(52,679);c.strokeStyle='#ff6fb5';c.lineWidth=2.5;c.fillStyle='#24122b';c.beginPath();c.roundRect(-16,-18,32,36,9);c.fill();c.stroke();c.fillStyle='#3ff0e0';c.fillRect(-10,-7,20,5);const o=talk?3+Math.abs(Math.sin(g.time*13))*6:2;c.fillRect(-7,8-o/2,14,o);c.restore();
+    label(c,'CORA',80,684,'#ff6fb5');const ln=wrap(cap,104);ln.slice(0,2).forEach((l,i)=>label(c,l,136,(ln.length>1?672:685)+i*24,'#fff','left',18))}}
+function wrap(t,n){const o=[];let l='';for(const w of t.split(' ')){if((l+' '+w).trim().length>n&&l){o.push(l);l=w}else l=(l+' '+w).trim()}if(l)o.push(l);return o}
+
+/* ==================== UI (menus are real HTML) ==================== */
+class UI{constructor(g){this.g=g;this.el=document.getElementById('ui');this.acts={}}
+  show(html,acts={},bare){this.acts=acts;this.re=null;this.el.innerHTML=`<div class="screen"><div class="box${bare?' bare':''}" role="dialog">${html}</div></div>`;
+    if(LANG!=='en'){const w=document.createTreeWalker(this.el,NodeFilter.SHOW_TEXT),n=[];while(w.nextNode())n.push(w.currentNode);for(const t of n)if(t.data.trim()&&!t.parentElement.closest('#gb,button[lang],[data-x]'))t.data=tr(t.data)}
+    this.el.querySelectorAll('[data-a]').forEach(b=>b.addEventListener('click',()=>{this.g.audio.start();const[f,...a]=b.dataset.a.split(':');(acts[f]||(()=>{}))(...a)}));const f=this.el.querySelector('.go')||this.el.querySelector('button');if(f)f.focus({preventScroll:true})}
+  hide(){this.el.innerHTML='';this.acts={}}
+  nav(e){const d={ArrowDown:1,ArrowRight:1,ArrowUp:-1,ArrowLeft:-1}[e.code];if(!d||(e.target.matches&&e.target.matches('select,input')))return;const f=[...this.el.querySelectorAll('button:not(:disabled),select,input')];if(!f.length)return;e.preventDefault();const bx=this.el.querySelector('.box');if(/Up|Down/.test(e.code)&&this.el.querySelector('.tabs')&&bx.scrollHeight>bx.clientHeight+4)return bx.scrollBy(0,d*80);f[(f.indexOf(document.activeElement)+d+f.length)%f.length].focus()}
+  /* The toggle shows the language you would switch to. */
+  langBtn(){return LANG==='en'?'<button data-a="lang" lang="es">Español</button>':'<button data-a="lang" lang="en">English</button>'}
+  swap(back){this.g.setLang(LANG==='en'?'es':'en');back()}
+  splash(){const touch=matchMedia('(hover:none) and (pointer:coarse)').matches;this.show(`<h1>CYTO-RANGER<small>CELLULAR COMMAND</small></h1><p>${touch?'This game needs a keyboard. Please open it on a computer.':'Turn your sound on. CORA, your android guide, will talk you through every step.'}</p><div class="menu"><button class="go" data-a="go">Power up</button>${this.langBtn()}</div>`,{lang:()=>this.swap(()=>this.splash()),go:()=>{this.title();this.greet()}},true)}
+  greet(){this.g.cora.say(tr('Cyto-Ranger online. I am CORA, your android guide. Choose Play to begin, or How to play to read the instructions.'))}
+  title(){const g=this.g;g.state='menu';g.stage=null;g.audio.playMusic(false);this.show(`<h1>CYTO-RANGER<small>CELLULAR COMMAND</small></h1><div class="menu"><button class="go" data-a="play">Play</button><button data-a="help">How to play</button><button data-a="practice">Practice a phase</button><button data-a="scores">High scores</button><button data-a="settings">Settings</button>${this.langBtn()}</div><p class="cap"></p>`,
+      {lang:()=>this.swap(()=>{this.title();this.greet()}),play:()=>this.diff(0,false),help:()=>this.help(0,()=>this.title()),practice:()=>this.practice(),scores:()=>this.scores(),settings:()=>this.settings(()=>this.title())},true)}
+  diff(phase,practice){const g=this.g;g.cora.say(tr('Select your difficulty.'));this.show(`<h2>Select difficulty</h2><table>${Object.entries(CONFIG.DIFF).map(([k,d])=>`<tr><td><button data-a="d:${k}"${k==='easy'?' class="go"':''}>${d.name}</button></td><td>${{easy:'Easy. Slow hazards, and an arrow always shows the target.',normal:'Normal. The arrow appears if you get stuck.',hard:'Hard. Fast hazards, timed phases, no arrow.'}[k]}</td></tr>`).join('')}</table><div class="row"><button data-a="back">Back</button></div>`,{d:k=>{g.newRun(k,phase,practice);this.brief()},back:()=>this.title()})}
+  brief(){const g=this.g,b=BIO.stage1;g.cora.say(b.welcome);this.show(`<h2 data-x>${tf('Stage {0}: {1}',1,b.title)}</h2><p>${b.objective}</p><ol>${b.phases.map(p=>`<li><b>${p.name}.</b> ${p.goal}</li>`).join('')}</ol><p class="dim">Move <kbd>WASD</kbd> or arrows · Aim with the mouse · Fire <kbd>Space</kbd> or click · Dash <kbd>E</kbd> · Repeat step <kbd>H</kbd></p><div class="row"><button class="go" data-a="go">Continue</button><button data-a="help">Read Stage 1 instructions</button></div><p class="cap"></p>`,{go:()=>this.phaseCard(),help:()=>this.help(3,()=>this.brief())})}
+  phaseCard(pre=''){const g=this.g,p=g.stage.phase.info;g.state='card';g.cora.say(`${pre} ${tf('Phase {0}.',g.stage.pi+1)} ${p.name}. ${p.goal}`.trim());this.show(`${pre?`<p style="color:var(--gr)">${pre}</p>`:''}<h2>${tf('Phase {0} of 4: {1}',g.stage.pi+1,p.name)}</h2><p class="dim">${p.where}</p><p><b>Goal:</b> ${p.goal}</p><ol>${p.steps.map(s=>`<li>${s.goal}</li>`).join('')}</ol><p><b>Tip:</b> ${p.tip}</p><div class="row"><button class="go" data-a="go">Start phase</button></div><p class="cap"></p>`,{go:()=>g.play()})}
+  help(i,back){const g=this.g,s=BIO.guides[i],b=BIO.stage1;g.cora.clear();const body=s.stage1?`<p><b>${tr('Goal:')}</b> ${b.objective}</p>${b.phases.map((p,k)=>`<h3>${tf('Phase {0}: {1} ({2})',k+1,p.name,p.where)}</h3><p>${p.goal}</p><ol>${p.steps.map(t=>`<li>${t.goal}</li>`).join('')}</ol><p class="dim">${tr('Tip:')} ${p.tip}</p>`).join('')}`:s.html;
+    this.show(`<div class="tabs" role="tablist">${BIO.guides.map((x,k)=>`<button role="tab" aria-selected="${k===i}" data-a="t:${k}">${x.tab}</button>`).join('')}</div><h2>${s.title} ${s.soon?'<span class="tag">Not playable yet</span>':''}</h2><div class="row" style="margin-top:0"><button class="go" data-a="back">Back</button><button data-a="read">Read this page aloud</button></div><p class="cap" style="margin:8px 0 0"></p><div id="gb">${body}</div>`,
+      {t:k=>this.help(+k,back),back:()=>{g.cora.clear();back()},read:()=>{const t=[...this.el.querySelectorAll('#gb p,#gb li,#gb tr,#gb h3')].map(e=>(e.matches('tr')?[...e.children].map(d=>d.textContent).join(': '):e.textContent).replace(/\.?\s*$/,'.')).join(' ');g.cora.say(s.title+'. '+t)}})}
+  practice(){this.show(`<h2>Practice</h2><p>Jump straight to one phase. Practice scores are not saved.</p><h3>Stage 1: Cellular Respiration</h3><div class="row">${BIO.stage1.phases.map((p,i)=>`<button${i?'':' class="go"'} data-a="p:${i}">${i+1}. ${p.name}</button>`).join('')}</div><h3>In development</h3><div class="row">${StageManager.list.slice(1).map(s=>`<button disabled data-x>${tf('Stage {0}: {1}',s.n,tr(s.name))}</button>`).join('')}</div><div class="row"><button data-a="back">Back</button></div>`,{p:i=>this.diff(+i,true),back:()=>this.title()})}
+  scores(){const g=this.g;this.show(`<h2>High scores: Stage 1</h2>${Object.entries(CONFIG.DIFF).map(([k,d])=>{const l=g.store.get('hs_'+k,[]);return`<h3>${d.name}</h3>${l.length?`<table>${l.map((e,i)=>`<tr><td>${i+1}</td><td>${e.n}</td><td class="num">${e.s}</td></tr>`).join('')}</table>`:'<p class="dim">No scores yet. Finish Stage 1 to set the first one.</p>'}`}).join('')}<div class="row"><button class="go" data-a="back">Back</button></div>`,{back:()=>this.title()})}
+  settings(back){const g=this.g,s=g.set,chk=(k,t)=>`<label for="s_${k}">${t}</label><input type="checkbox" id="s_${k}" ${s[k]?'checked':''}>`,rng=(k,t,a=0,b=1)=>`<label for="s_${k}">${t}</label><input type="range" id="s_${k}" min="${a}" max="${b}" step=".05" value="${s[k]}">`;
+    const vs=g.cora.voices.filter(v=>v.lang.toLowerCase().startsWith(LANG));this.show(`<h2>Settings</h2><div class="set"><span>Language / Idioma</span>${this.langBtn()}</div><h3>CORA's voice</h3><p id="vs"></p><div class="set">${chk('voice','Voice narration')}<label for="s_voiceURI">Voice</label><select id="s_voiceURI"><option value="">Automatic: US female</option></select>${rng('rate','Speed',.7,1.4)}${rng('voiceVol','Voice volume')}</div><div class="row"><button data-a="test">Test voice</button></div><h3>Sound and display</h3><div class="set">${chk('sound','Music and sounds')}${rng('music','Music volume')}${rng('sfx','Effects volume')}${chk('crt','CRT scanlines')}${chk('shakeOn','Screen shake')}${chk('calm','Reduced motion')}</div><div class="row"><button class="go" data-a="back">Back</button></div><p class="cap"></p>`,
+      {lang:()=>this.swap(()=>this.settings(back)),back:()=>{g.cora.onvoices=null;back()},test:()=>g.cora.say(tr('Android guide CORA online. Shoot the glucose twice. Each hit spends 1 ATP.'))});
+    const st=()=>this.el.querySelector('#vs').textContent=g.cora.status(),sel=this.el.querySelector('#s_voiceURI');vs.forEach(v=>{const o=document.createElement('option');o.value=v.voiceURI;o.textContent=v.name+' ('+v.lang+')';o.selected=v.voiceURI===s[g.cora.key];sel.append(o)});st();g.cora.onvoices=()=>this.settings(back);
+    this.el.querySelectorAll('input,select').forEach(e=>e.addEventListener('input',()=>{const k=e.id.slice(2);s[k==='voiceURI'?g.cora.key:k]=e.type==='checkbox'?e.checked:e.type==='range'?+e.value:e.value;g.saveSet();if(k==='voiceURI'){g.cora.refresh();st()}if(k==='voice'&&!s.voice)g.cora.stop()}))}
+  pause(){const g=this.g;this.show(`<h2>Paused</h2><p data-x>${tf('Current step: {0}',g.stage.phase.info.steps[g.stage.phase.step].goal)}</p><div class="menu" style="margin-top:14px"><button class="go" data-a="go">Resume</button><button data-a="help">How to play</button><button data-a="settings">Settings</button>${this.langBtn()}<button data-a="re">Restart phase</button><button data-a="quit">Quit to title</button></div>`,{lang:()=>this.swap(()=>this.pause()),go:()=>g.resume(),help:()=>this.help(3,()=>this.pause()),settings:()=>this.settings(()=>this.pause()),re:()=>{g.stage.start(g.stage.pi);g.player.hp=100;this.phaseCard()},quit:()=>{g.cora.clear();this.title()}})}
+  fail(why){const g=this.g;g.cora.say(tr(why)+' '+tr('Restarting this phase. You can do this, Ranger.'));this.show(`<h2 style="color:var(--red)">${why}</h2><p>You restart this phase, not the whole stage. Your score drops by 20%.</p><p><b>Tip:</b> ${g.stage.phase.info.tip}</p><div class="row"><button class="go" data-a="go">Try again</button><button data-a="help">Read the instructions</button><button data-a="quit">Quit to title</button></div><p class="cap"></p>`,{go:()=>g.play(),help:()=>this.help(3,()=>this.fail(why)),quit:()=>this.title()})}
+  debrief(acc,bonus){const g=this.g,b=BIO.stage1,L=atpLedger(),sg=n=>n<0?'−'+-n:n?'+'+n:'0';let run=0;g.cora.say(b.clear);const l=g.store.get('hs_'+g.dk,[]),rank=!g.practice&&(l.length<10||g.score>l[l.length-1].s);
+    this.show(`<h2>${tf('Stage 1 clear: {0} net ATP',L.net)}</h2><table><tr><th>Step</th><th>Location</th><th>Products</th><th class="num">ATP</th></tr>${BIO.ledger.map(r=>`<tr><td>${r.step}</td><td>${r.where}</td><td>${r.out}</td><td class="num">${sg(r.atp)}</td></tr>`).join('')}<tr class="tot"><td>Net from one glucose</td><td></td><td>10 NADH and 2 FADH₂ used</td><td class="num">${L.net}</td></tr></table><p class="dim">${b.note}</p><p class="dim"><span class="tag">Beyond the outline</span> Free radicals (ROS), the pyruvate carrier, and the individual cycle enzymes and numbered complexes.</p>
+      <p><b data-x>${tf('Score {0}',g.score)}</b> <span data-x>${tf('(accuracy {0}%, bonus {1})',acc,bonus)}</span></p>${rank?`<div class="row"><label for="ini">New high score. Your initials:</label><input type="text" id="ini" maxlength="3" size="4" value="AAA"><button data-a="save">Save score</button></div>`:''}<div class="row"><button class="go" data-a="again">Play again</button><button data-a="title">Title screen</button></div><p class="cap"></p>`,
+      {save:()=>{const n=(this.el.querySelector('#ini').value.toUpperCase().replace(/[^A-Z0-9]/g,'')||'AAA').slice(0,3);l.push({n,s:g.score});l.sort((a,b)=>b.s-a.s);g.store.set('hs_'+g.dk,l.slice(0,10));this.scores()},again:()=>this.diff(0,false),title:()=>this.title()})}}
+
+/* ==================== Game ==================== */
+class Game{constructor(){this.canvas=document.getElementById('c');this.store=new Store();const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+    this.set={sound:true,music:.6,sfx:.8,voice:true,voiceVol:1,rate:1,voiceURI:'',voiceURI_es:'',lang:'en',crt:true,shakeOn:true,calm,...this.store.get('set',{})};
+    this.applyLang();this.state='menu';this.time=0;this.fx=new ParticleSystem();this.audio=new AudioEngine(this.set);this.cora=new Narrator(this.set,this.audio);this.ui=new UI(this);this.input=new Input(this);this.diff=CONFIG.DIFF.easy;this.r=new Renderer(this);this.ui.splash();
+    this.last=performance.now();this.acc=0;const f=t=>{let d=Math.min(.1,(t-this.last)/1000);this.last=t;this.acc+=d;while(this.acc>=1/60){this.update(1/60);this.acc-=1/60}this.r.draw();requestAnimationFrame(f)};requestAnimationFrame(f)}
+  saveSet(){this.store.set('set',this.set);this.audio.apply()}
+  applyLang(){setLanguage(this.set.lang);document.documentElement.lang=LANG;this.canvas.setAttribute('aria-label',tr('Cyto-Ranger game area'))}
+  setLang(l){this.set.lang=l;this.applyLang();this.saveSet();this.cora.clear();this.cora.refresh()}
+  toggleSound(){this.set.sound=!this.set.sound;this.saveSet()}
+  toggleVoice(){this.set.voice=!this.set.voice;this.saveSet();this.cora.say(tr(this.set.voice?'Voice on.':'Voice off. Captions stay on.'))}
+  guided(){return this.idle>=this.diff.guide}
+  newRun(k,phase,practice){this.dk=k;this.diff=CONFIG.DIFF[k];this.practice=practice;this.score=0;this.combo=1;this.comboT=0;this.right=0;this.wrong=0;this.idle=0;this.shake=0;this.state='card';this.player=new Player(this);this.stage=StageManager.create(this,1,phase)}
+  play(){this.ui.hide();this.input.clear();this.state='play';this.audio.start();this.audio.playMusic(true);this.stage.begin()}
+  pause(){if(this.state!=='play')return;this.state='paused';this.input.clear();this.cora.clear();this.audio.playMusic(false);this.ui.pause()}
+  resume(){this.ui.hide();this.input.clear();this.cora.clear();this.state='play';this.audio.playMusic(true);this.stage.repeat()}
+  phaseDone(){this.audio.sfx('clear');const s=this.stage,f=s.phase.info.fact;this.player.hp=Math.min(100,this.player.hp+30);
+    if(this.practice||s.pi===3){this.state='card';this.audio.playMusic(false);if(s.pi===3){s.ledger.atp-=2;const acc=Math.round(this.right/(this.right+this.wrong)*100),bonus=acc>=90?Math.round(20*acc*this.diff.mult):0;this.score+=bonus;return this.ui.debrief(acc,bonus)}
+      this.cora.say(f);return this.ui.show(`<h2>Phase complete</h2><p>${f}</p><div class="row"><button class="go" data-a="n">Next phase</button><button data-a="t">Title screen</button></div><p class="cap"></p>`,{n:()=>{s.start(s.pi+1);this.ui.phaseCard()},t:()=>this.ui.title()})}
+    s.start(s.pi+1);this.ui.phaseCard(f)}
+  phaseFail(why){this.state='card';this.audio.sfx('bad');this.score=Math.round(this.score*.8);this.combo=1;this.stage.start(this.stage.pi);this.player.hp=100;this.player.en=100;this.ui.fail(why)}
+  update(dt){this.time+=dt;if(this.state!=='play')return;this.idle+=dt;this.shake-=dt;if(this.combo>1&&(this.comboT-=dt)<0){this.combo--;this.comboT=2}
+    if(this.idle>14&&this.diff.guide<Infinity&&!this.cora.busy){this.stage.repeat();this.idle=this.diff.guide+1}
+    this.audio.tense=this.player.hp<30;this.fx.update(dt);this.stage.update(dt)}}
+
+if(typeof document!=='undefined')window.CR={game:new Game(),CONFIG,MISSING,get BIO(){return BIO}};
+else globalThis.CR={BIO,BIO_ES,ES,NOT_TEXT,setLanguage,CONFIG,complement,translate,atpLedger,points,sayable,pickVoice};
+</script>
+</body>
+</html>
