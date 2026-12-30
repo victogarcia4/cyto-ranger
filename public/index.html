@@ -690,7 +690,7 @@ class Renderer{constructor(g){this.g=g;buildSprites();this.hudCv=document.getEle
   get gl(){return this.g.set.fxOn&&this.post&&this.post.ok&&!this.low}
   fit(){const w=innerWidth,h=innerHeight,s=Math.min(w/1280,h/720),d=Math.min(2,devicePixelRatio||1);this.k1=s*d;this.ks=Math.min(this.k1,1.5);for(const [cv,k] of [[this.g.canvas,this.ks],[this.hudCv,this.k1],[this.scene,this.ks]]){cv.width=Math.round(1280*k);cv.height=Math.round(720*k);if(cv.style)Object.assign(cv.style,{width:1280*s+'px',height:720*s+'px'})}}
   /* if the computer can't keep up, drop to simpler light effects by itself */
-  watch(ms){if(this.g.state!=='play'||document.hidden)return;this.slow=this.slow*.98+ms*.02;if(++this.n>150&&this.slow>26&&!this.low){this.low=true;this.n=0}}
+  watch(ms){if(this.g.state!=='play'||document.hidden)return;this.slow=this.slow*.98+ms*.02;if(++this.n<150||this.kept)return;if(!this.low){if(this.slow>26){this.low=true;this.was=this.slow;this.n=0}}else{this.kept=true;if(this.slow>this.was*.85)this.low=false}}
   layer(c,L,cx,cy,t){for(const o of L){const sp=SHEET[o.k],W=1280+sp.w*o.s,x=((o.x+t*o.v-cx*o.d+sp.w*o.s/2)%W+W)%W-sp.w*o.s/2,y=o.y-cy*o.d+Math.sin(t*.3+o.x)*8;c.save();c.globalAlpha=o.a;c.translate(x,y);c.rotate(o.r+Math.sin(t*.15+o.y)*.08);c.scale(o.s,o.s);c.drawImage(sp.s,-sp.w/2,-sp.h/2);c.restore()}}
   draw(){const g=this.g,c=this.c,h=this.h,calm=g.set.calm,t=calm?0:g.clock,p=g.player,st=g.stage;BEAT=calm?0:g.audio.beat();LQ=[];
     const tx=st?(p.x-530)*.9:Math.sin(t*.1)*120,ty=st?(p.y-370)*.7:Math.cos(t*.13)*60;this.cam.x+=(tx-this.cam.x)*.05;this.cam.y+=(ty-this.cam.y)*.05;const cx=calm?0:this.cam.x,cy=calm?0:this.cam.y;
@@ -779,7 +779,7 @@ class Game{constructor(){this.canvas=document.getElementById('c');this.store=new
     this.set={sound:true,music:.6,sfx:.8,voice:true,voiceVol:1,rate:1,voiceURI:'',voiceURI_es:'',lang:'en',crt:true,shakeOn:true,fxOn:true,calm,...this.store.get('set',{})};
     this.applyLang();this.state='menu';this.time=0;this.clock=0;this.trauma=0;this.zoom=0;this.damage=0;this.flash=0;this.stop=0;this.fx=new ParticleSystem();this.audio=new AudioEngine(this.set);this.cora=new Narrator(this.set,this.audio);this.ui=new UI(this);this.input=new Input(this);this.diff=CONFIG.DIFF.easy;this.r=new Renderer(this);document.body.classList.toggle('calm',this.set.calm);this.ui.splash();
     this.last=performance.now();this.acc=0;const f=t=>{let d=Math.min(.1,(t-this.last)/1000);this.last=t;this.r.watch(d*1000);this.acc+=d;while(this.acc>=1/60){this.update(1/60);this.acc-=1/60}this.r.draw();requestAnimationFrame(f)};requestAnimationFrame(f)}
-  saveSet(){this.store.set('set',this.set);this.audio.apply();document.body.classList.toggle('calm',this.set.calm);if(this.r)this.r.low=false}
+  saveSet(){this.store.set('set',this.set);this.audio.apply();document.body.classList.toggle('calm',this.set.calm);if(this.r){this.r.low=this.r.kept=false;this.r.n=0}}
   applyLang(){setLanguage(this.set.lang);document.documentElement.lang=LANG;this.canvas.setAttribute('aria-label',tr('Cyto-Ranger game area'))}
   setLang(l){this.set.lang=l;this.applyLang();this.saveSet();this.cora.clear();this.cora.refresh()}
   toggleSound(){this.set.sound=!this.set.sound;this.saveSet()}

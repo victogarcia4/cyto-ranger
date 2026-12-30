@@ -171,7 +171,7 @@ Uses **4 chromosomes** for clarity; the briefing states that human cells have 46
 - **Parallax:** soft organelles, vesicles and foreground blur move at different speeds.
 - One consistent colour per molecule type, always with a text label. Text at least 14 px with contrast of at least 4.5:1.
 - **Comfort:** Settings has light effects, scanlines, screen shake and **reduced motion** (follows the OS preference). Full-screen flashes are limited to fewer than 2 per second.
-- **Slow computers:** the game drops to simpler light effects by itself, and works without WebGL.
+- **Slow computers:** the game drops to simpler light effects by itself (and restores them if that does not raise the frame rate, as on a screen capped at 30 FPS), and works without WebGL.
 
 ## 7. Audio (Web Audio API, all synthesized)
 
