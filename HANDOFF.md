@@ -10,12 +10,18 @@ Last updated: 2026-12-30
 
 ## Current state
 
-- **Done:** engine, Stage 1 (all four phases), procedural audio, CORA narrator with captions, How to Play, practice by phase, high scores, settings, logic tests, Spanish version with toggle (English default).
-- **Not started:** Stages 2–4 (listed in the menus as not playable yet). Published: repository `victogarcia4/cyto-ranger` (branch `main`), site https://cyto-ranger.netlify.app/. Every push to `main` redeploys.
-- **Next step:** owner reviews Stage 1 for feel, voice and difficulty. Then Milestone 5.
-- **Checked:** logic tests, and an automated player that finished Stage 1 on all three difficulties, in English and in Spanish, in Chromium using keyboard state.
+- **Done:** engine, game menu (each subject is its own independent game), the Cellular Respiration game (all four phases), recorded original orchestral score, synthesised effects, ship favicon, CORA narrator with captions, How to Play, practice by phase, high scores, settings, logic tests, Spanish version with toggle (English default), full visual redesign (WebGL light, particles, sprite sheets, impact effects).
+- **Not started:** the Protein Synthesis, Cell Cycle and Mitosis games (shown in the menu as "Coming soon"; no game unlocks another). Published: repository `victogarcia4/cyto-ranger` (branch `main`), site https://cyto-ranger.netlify.app/. Every push to `main` redeploys.
+- **Next step:** build the Protein Synthesis game (Milestone 5), approved by the owner on 2026-12-30.
+- **Checked:** logic tests, and an automated player that finished Cellular Respiration on all three difficulties, in English and in Spanish, in Chromium using keyboard state.
 - **Not checked:** Spanish text by a second reader; the real spoken voice on Windows (tested with a simulated voice), Firefox, Edge, difficulty with human players. `?debug=1` from the spec is not built.
 - **Known bugs:** none known.
+
+## Which version is where (2026-12-30)
+
+The space-opera version with the orchestral score, ship favicon and game menu was approved by the owner and is live: `main` branch, https://cyto-ranger.netlify.app/, and `public/index.html` in the laptop and shared folders. Later trial copies, when there are any, are called `cyto-ranger-prueba.html` and are listed here.
+
+**Owner still has to:** make the repository private and delete the first Netlify deploy (both expose the lecture outlines).
 
 ## Files
 
@@ -28,9 +34,14 @@ Last updated: 2026-12-30
 | `Welsh_…Chap003…md`, `Welsh_…Chap004…md` | Course source material. Local only; copy them by hand to a new computer |
 | `public/index.html` | The game |
 | `tests/logic.test.js` | Run with `node tests/logic.test.js` |
+| `music/`, `art/favicon.svg` | Sources of the score and the favicon; the game does not load them |
 | `netlify.toml`, `README.md` | Deployment settings; how to run |
 
-**Adding a stage:** write its content in `BIO`, create a class like `RespirationStage` with `Phase` subclasses, set `cls` in `StageManager.list`, and fill its `BIO.guides` entry. Add every new English string to `ES` (see GAME_PROMPT.md section 7B). The UI (`brief`, `phaseCard`, `help`, `debrief`), the HUD and `Phase` still read `BIO.stage1` directly; generalize those first.
+**Naming:** the owner asked (2026-12-30) for separate games instead of stages. Players never see the word "stage"; code and planning notes still use it (`RespirationStage`, `BIO.stage1`, "Stage 2" = Protein Synthesis, and so on).
+
+**Music:** the score is original. `music/score.py` writes it as MIDI, `music/render.sh` renders it (fluidsynth, ffmpeg, MuseScore_General instruments, see `music/INSTRUMENTS-LICENSE.txt`), and `python3 music/embed.py`, run from the repo root, puts the three MP3s into `public/index.html` as base64 in `<script type="text/plain" id="m-title|m-battle|m-clear">`. Those three lines are about 2 MB: search the file with tools that skip them, and never paste them into a chat. The favicon source is `art/favicon.svg`, embedded as base64.
+
+**Adding a game:** write its content in `BIO`, create a class like `RespirationStage` with `Phase` subclasses, set `cls` in `Games.list` (menu name, goal, icon), and fill its `BIO.guides` entry. Add every new English string to `ES` (see GAME_PROMPT.md section 7B). The UI (`brief`, `phaseCard`, `help`, `debrief`), the HUD and `Phase` still read `BIO.stage1` directly; generalize those first.
 
 ## Decisions and reasons
 
@@ -45,6 +56,7 @@ Last updated: 2026-12-30
 | E also triggers the dash | Repeated Shift opens Sticky Keys on Windows |
 | Browser speech for CORA instead of recordings | Keeps one file with no assets; the exact voice varies by computer |
 | Instructions plus a card before each phase | Owner requires readable instructions; players get time to read |
+| Own WebGL shaders instead of Phaser, PixiJS or Three.js | Same effects without a 500 KB+ library; the game stays one file |
 | Stage 1 is built first, then reviewed | Settles the game's feel before the other stages |
 
 ## Rules for whoever continues
@@ -52,7 +64,7 @@ Last updated: 2026-12-30
 1. Follow GAME_PROMPT.md. Section 1.2 lists science errors already corrected; do not bring them back.
 2. Change facts only in the `BIO` object, and run the tests afterward.
 3. Make targeted edits to `public/index.html`; do not regenerate the whole file.
-4. Finish and check one milestone at a time, then commit.
+4. Finish and check one milestone at a time. Give the owner a trial copy **with this file updated**, and wait for approval before any commit, push (a push to a PR branch updates its preview) or deploy.
 5. Keep `netlify.toml` and `public/` at the repository root; do not upload the enclosing folder. Never commit the lecture outlines (the first web upload included them because GitHub's web upload ignores `.gitignore`). Check `git status` before each commit.
 6. Ask the owner before changing the ATP total, adding a dependency, or collecting any student data.
 
@@ -66,6 +78,9 @@ If the new tool cannot read files, attach those three documents plus `public/ind
 
 | Date | Tool | What happened |
 |---|---|---|
+| 2026-12-30 | Claude Code (Opus 5.6) | Turned stages into separate games with a menu, recorded orchestral score, ship favicon, fixed a molecule that could get stuck out of reach beside the membrane. Approved and deployed |
+| 2026-12-30 | Claude Code (Opus 5.6) | Added the space-opera style and original orchestral score. The owner wants to try each version before any commit or deploy |
+| 2026-12-30 | Claude Code (Opus 5.6) | Redesigned visuals, animation and sound; see GAME_PROMPT.md section 6 |
 | 2026-12-30 | Claude Code (Opus 5.6) | Added the Spanish version and language toggle |
 | 2026-12-30 | Claude Code (Opus 5.6) | Added the narrator and instructions to the spec; built and tested Stage 1 |
 | 2026-12-30 | Claude Code (Opus 5.6) | Reviewed the outlines and draft prompt; wrote the specification, plan and handoff |

@@ -1,6 +1,6 @@
 # CYTO-RANGER: CELLULAR COMMAND
 
-A neon arcade game that teaches cell processes to college Anatomy & Physiology students. CORA, an android guide, narrates every step. Stage 1 (Cellular Respiration) is playable; Stages 2–4 are in development.
+A neon arcade game that teaches cell processes to college Anatomy & Physiology students. CORA, an android guide, narrates every step. Each subject is its own game, chosen from a menu. Cellular Respiration is playable; Protein Synthesis, Cell Cycle and Mitosis are in development.
 
 **Run:** open `public/index.html` in Chrome or Edge on a computer with a keyboard. Nothing to install.
 

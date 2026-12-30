@@ -70,16 +70,19 @@ Known problems in the outlines themselves; do not copy them:
 
 ## 2. Screens and flow
 
-`Title → Mode (Campaign / Practice) → Difficulty → Briefing → Play → Debrief → next stage or Results`
+`Game menu → one game's menu → Story → Difficulty → Briefing → Play → Debrief → Game menu`
+
+**Each subject is its own game** (owner request, 2026-12-30). Nothing is locked behind another game, and players never see the word "stage". In this document "Stage 1–4" means game 1–4.
 
 - **Splash:** one button. The first click unlocks browser audio and speech, then CORA introduces herself.
-- **Title:** Campaign, Practice (jump to any stage **or any phase within it**), Leaderboard, How to Play, Settings.
+- **Game menu:** one card per game (picture, name, goal, Playable or Coming soon), How to Play, Settings, language.
+- **A game's menu:** Play, Practice a phase, How to Play (only that game's pages), High Scores, All games.
 - **Briefing:** one sentence of objective plus the controls that matter in this stage. Dismiss with any key.
 - **Bio-Fact toast:** one sentence, about 3 seconds, never covers the ship, never pauses play.
 - **Debrief:** the completed process table for the stage (location, inputs, outputs), first-try accuracy, score breakdown and notes.
-- **Leaderboard:** top 10 per difficulty, 3-letter initials, Campaign runs only. If `localStorage` is unavailable (private mode or an LMS iframe), fall back to memory without errors.
+- **Leaderboard:** top 10 per difficulty, 3-letter initials, full runs only. If `localStorage` is unavailable (private mode or an LMS iframe), fall back to memory without errors.
 - **Pause:** Esc or P, and automatically when the tab loses focus.
-- **On failure:** restart from the current phase with score reduced. Never replay a whole stage.
+- **On failure:** restart from the current phase with score reduced. Never replay a whole game.
 
 ## 3. Controls
 
@@ -161,19 +164,26 @@ Uses **4 chromosomes** for clarity; the briefing states that human cells have 46
 3. **Anaphase.** Fire the separase beam at each centromere. Escort 4 chromosomes to each pole. The cleavage furrow starts to form here.
 4. **Telophase and cytokinesis.** Envelopes and nucleoli reform and the spindle breaks down. Fire along the furrow to tighten the contractile ring until two genetically identical daughter cells separate.
 
-## 6. Visual design
+## 6. Visual design (redesigned at the owner's request, 2026-12-30)
 
-- Background `#070B19`. Neon palette with one consistent color **and shape** per molecule type across all stages. Never rely on color alone; label key molecules with text.
-- Drifting organelles and vesicles in parallax, glowing membranes drawn as phospholipid bilayers, particles, CRT scanlines and bloom.
-- The organelles used in play must be recognizable: folded cristae, nuclear pores, ribosomes on the rough ER.
-- Text at least 14 px at 1280×720 with a contrast ratio of at least 4.5:1. Use a system monospace font stack.
-- Settings: CRT effect, screen shake, **reduced motion** (defaults to the OS preference), music volume, SFX volume. No flashing above 3 times per second.
+- **Two layers:** the scene is drawn on an offscreen 2D canvas and passed through `Post` (raw WebGL shaders) for the animated background, bloom, shock waves, colour fringing and damage glow. Text and HUD go on a separate top canvas so they stay sharp.
+- **No library.** Phaser, PixiJS and Three.js were considered. The shaders give the same effects and keep the game one self-contained file.
+- **Impact:** use `Game.punch(shake, hitstopSeconds, zoom)` and `Game.boom(x, y, colour, size)`. Hitstop is 30–50 ms. `kick(object)` gives any object a squash-and-stretch spring.
+- **Sprites:** animated sheets are drawn in code at start-up (`buildSprites`). Molecules are ball-and-stick models with correct carbon counts (`MODEL`).
+- **Easing:** bars, score, banners, collected items and menus move with `EASE` or CSS curves, never linearly.
+- **Space-opera style** (owner request, 2026-12-30): stars and nebulae, the nucleus as a planet, a hyperspace jump into each phase (`warp`), an opening story crawl (`BIO.crawl`, `UI.crawl`, narrated and skippable), twin laser beams, and CORA as a hologram. Do not use Star Wars names, logos, characters, ships, lettering or music.
+- **Scenery must fit the place:** organelles and nucleus only in the cytosol; inner-membrane folds only inside the mitochondrion.
+- **Parallax:** soft organelles, vesicles and foreground blur move at different speeds.
+- One consistent colour per molecule type, always with a text label. Text at least 14 px with contrast of at least 4.5:1.
+- **Comfort:** Settings has light effects, scanlines, screen shake and **reduced motion** (follows the OS preference). Full-screen flashes are limited to fewer than 2 per second.
+- **Slow computers:** the game drops to simpler light effects by itself (and restores them if that does not raise the frame rate, as on a screen capped at 30 FPS), and works without WebGL.
 
-## 7. Audio (Web Audio API, all synthesized)
+## 7. Audio (Web Audio API: embedded score, synthesized effects)
 
-- 130 BPM techno: kick, bassline, arpeggio, hats. Shift key and add layers for the boss wave; add tension at low integrity.
-- Schedule notes with a lookahead scheduler on `AudioContext.currentTime`, not raw `setInterval` timing.
+- **Original orchestral score** (owner request, 2026-12-30: epic space opera, no copyrighted music). Composed in `music/score.py`, rendered with recorded instruments and embedded as MP3. `CUES` maps `title`, `crawl`, `victory` and `battle` to parts of the files; `battle` starts at a different section in each phase, and `clear` plays when a phase ends. Never quote or imitate a melody from an existing film score.
+- Low integrity adds a heartbeat drum. Loops are seamless.
 - Create or resume the context on the first user gesture. Suspend it when paused or hidden.
+- Each sound varies slightly in pitch and is panned to where it happens; correct actions rise in pitch with the combo; music gains layers with the combo; visuals pulse with the beat (`beat()`).
 - SFX: bolt, ATP chime, correct, wrong, spindle latch, checkpoint fanfare, damage alarm, stage clear.
 - Mute persists between visits.
 
