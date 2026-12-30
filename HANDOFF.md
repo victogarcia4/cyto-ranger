@@ -10,7 +10,7 @@ Last updated: 2026-12-30
 
 ## Current state
 
-- **Done:** engine, Stage 1 (all four phases), procedural audio, CORA narrator with captions, How to Play, practice by phase, high scores, settings, logic tests, Spanish version with toggle (English default).
+- **Done:** engine, Stage 1 (all four phases), procedural audio, CORA narrator with captions, How to Play, practice by phase, high scores, settings, logic tests, Spanish version with toggle (English default), full visual redesign (WebGL light, particles, sprite sheets, impact effects).
 - **Not started:** Stages 2–4 (listed in the menus as not playable yet). Published: repository `victogarcia4/cyto-ranger` (branch `main`), site https://cyto-ranger.netlify.app/. Every push to `main` redeploys.
 - **Next step:** owner reviews Stage 1 for feel, voice and difficulty. Then Milestone 5.
 - **Checked:** logic tests, and an automated player that finished Stage 1 on all three difficulties, in English and in Spanish, in Chromium using keyboard state.
@@ -45,6 +45,7 @@ Last updated: 2026-12-30
 | E also triggers the dash | Repeated Shift opens Sticky Keys on Windows |
 | Browser speech for CORA instead of recordings | Keeps one file with no assets; the exact voice varies by computer |
 | Instructions plus a card before each phase | Owner requires readable instructions; players get time to read |
+| Own WebGL shaders instead of Phaser, PixiJS or Three.js | Same effects without a 500 KB+ library; the game stays one file |
 | Stage 1 is built first, then reviewed | Settles the game's feel before the other stages |
 
 ## Rules for whoever continues
@@ -66,6 +67,7 @@ If the new tool cannot read files, attach those three documents plus `public/ind
 
 | Date | Tool | What happened |
 |---|---|---|
+| 2026-12-30 | Claude Code (Opus 5.6) | Redesigned visuals, animation and sound; see GAME_PROMPT.md section 6 |
 | 2026-12-30 | Claude Code (Opus 5.6) | Added the Spanish version and language toggle |
 | 2026-12-30 | Claude Code (Opus 5.6) | Added the narrator and instructions to the spec; built and tested Stage 1 |
 | 2026-12-30 | Claude Code (Opus 5.6) | Reviewed the outlines and draft prompt; wrote the specification, plan and handoff |

@@ -161,19 +161,24 @@ Uses **4 chromosomes** for clarity; the briefing states that human cells have 46
 3. **Anaphase.** Fire the separase beam at each centromere. Escort 4 chromosomes to each pole. The cleavage furrow starts to form here.
 4. **Telophase and cytokinesis.** Envelopes and nucleoli reform and the spindle breaks down. Fire along the furrow to tighten the contractile ring until two genetically identical daughter cells separate.
 
-## 6. Visual design
+## 6. Visual design (redesigned at the owner's request, 2026-12-30)
 
-- Background `#070B19`. Neon palette with one consistent color **and shape** per molecule type across all stages. Never rely on color alone; label key molecules with text.
-- Drifting organelles and vesicles in parallax, glowing membranes drawn as phospholipid bilayers, particles, CRT scanlines and bloom.
-- The organelles used in play must be recognizable: folded cristae, nuclear pores, ribosomes on the rough ER.
-- Text at least 14 px at 1280×720 with a contrast ratio of at least 4.5:1. Use a system monospace font stack.
-- Settings: CRT effect, screen shake, **reduced motion** (defaults to the OS preference), music volume, SFX volume. No flashing above 3 times per second.
+- **Two layers:** the scene is drawn on an offscreen 2D canvas and passed through `Post` (raw WebGL shaders) for the animated background, bloom, shock waves, colour fringing and damage glow. Text and HUD go on a separate top canvas so they stay sharp.
+- **No library.** Phaser, PixiJS and Three.js were considered. The shaders give the same effects and keep the game one self-contained file.
+- **Impact:** use `Game.punch(shake, hitstopSeconds, zoom)` and `Game.boom(x, y, colour, size)`. Hitstop is 30–50 ms. `kick(object)` gives any object a squash-and-stretch spring.
+- **Sprites:** animated sheets are drawn in code at start-up (`buildSprites`). Molecules are ball-and-stick models with correct carbon counts (`MODEL`).
+- **Easing:** bars, score, banners, collected items and menus move with `EASE` or CSS curves, never linearly.
+- **Parallax:** soft organelles, vesicles and foreground blur move at different speeds.
+- One consistent colour per molecule type, always with a text label. Text at least 14 px with contrast of at least 4.5:1.
+- **Comfort:** Settings has light effects, scanlines, screen shake and **reduced motion** (follows the OS preference). Full-screen flashes are limited to fewer than 2 per second.
+- **Slow computers:** the game drops to simpler light effects by itself, and works without WebGL.
 
 ## 7. Audio (Web Audio API, all synthesized)
 
 - 130 BPM techno: kick, bassline, arpeggio, hats. Shift key and add layers for the boss wave; add tension at low integrity.
 - Schedule notes with a lookahead scheduler on `AudioContext.currentTime`, not raw `setInterval` timing.
 - Create or resume the context on the first user gesture. Suspend it when paused or hidden.
+- Each sound varies slightly in pitch and is panned to where it happens; correct actions rise in pitch with the combo; music gains layers with the combo; visuals pulse with the kick drum (`beat()`).
 - SFX: bolt, ATP chime, correct, wrong, spindle latch, checkpoint fanfare, damage alarm, stage clear.
 - Mute persists between visits.
 
